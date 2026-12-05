@@ -4,7 +4,45 @@ Inventario de brechas entre el [alcance](alcance.md) y el estado del
 repositorio. **Actualizar este documento en cada cambio implementado** (ver
 `AGENTS.md` en la raíz).
 
-Última revisión: 2026-11-12
+Última revisión: 2026-12-05
+
+> ✅ **2026-12-05 — datos de laboratorio y etiquetas de producto (H6, H7, H9):**
+> El mock de banda requiere `USE_MSR_MOCK` y un build de debug o profile. El
+> release excluye el fixture y rechaza una lectura con el flag activo
+> (`mobile/lib/psdk/psdk_bridge.dart`, `mobile/test/psdk_msr_source_test.dart`,
+> G-P0-06). Se verificó la ausencia de los datos del fixture y la presencia
+> del bloqueo en los binarios Dart compilados con el flag activo para
+> `armeabi-v7a`, `arm64-v8a` y `x86_64`. El armado del APK sigue bloqueado
+> por G-P0-24. Los ítems del historial y del cierre publican `product_label`
+> desde el catálogo. Mobile muestra esa etiqueta en el historial y, ante una
+> respuesta anterior, usa el código del producto
+> (`api/tests/test_transactions_http.py`, `mobile/test/receipt_defaults_test.dart`,
+> G-P0-04). El resumen de cierre conserva las unidades de G-P2-10.
+> `payment_processor/.env.example` deja vacíos el host, usuario y contraseña
+> de desarrollo. `make seed-refresh` requiere esos valores en el entorno o
+> en el `.env` local.
+
+> ✅ **2026-11-18 — unidades exclusivamente desde catálogo (G-P2-10):**
+> Se descartó la conversión provisional a kg: no existía contrato para convertir
+> granel de `m3` a kg y sumar productos heterogéneos no aportaba una magnitud
+> confirmada. `GET /v1/products` vuelve a publicar sólo código, etiqueta y unidad.
+> Mobile eliminó `batchKgPerUnit`, `kg_per_unit` y los totales en kg; saldo y
+> cierre muestran la cantidad por producto en `unidades` o `m3`, respetan el
+> orden/etiqueta/unidad publicados y rechazan códigos ausentes del catálogo.
+> Mobile inicializa un `ProductCatalogStore` después de login/restore, lo
+> refresca cada 15 minutos, hace carga diferida ante cualquier acceso previo a
+> la inicialización y conserva el último catálogo válido ante fallos transitorios.
+> El store se limpia al cerrar o cambiar la sesión. Evidencia:
+> `mobile/lib/features/{sales/data/product_catalog_store.dart,sales/domain/
+> sale_model.dart,balance,batch_close}` y tests de store, sesión, saldo,
+> impresión y cierre. **2026-11-18:** un `401` del refresh también invalida la
+> sesión durante estados transitorios como el cambio de contraseña, y una
+> respuesta tardía de esa operación no puede restaurar la sesión invalidada.
+> El store notifica cada catálogo válido nuevo y el formulario de venta abierto
+> reconcilia su selección, etiqueta y unidad sin exigir reabrir la pantalla.
+> La cobertura incluye concurrencia, cambio de token con requests en vuelo,
+> recuperación tras fallo inicial, catálogo vacío, timers, restauración sin
+> sesión y propagación de errores hacia el cierre de lote.
 
 > **2026-11-12 — sesión y comercio entre reinicios (G-P0-20):** el access
 > token incluye `exp` a 90 días. Mobile guarda usuario, token, cambio de
@@ -289,15 +327,25 @@ repositorio. **Actualizar este documento en cada cambio implementado** (ver
 > ⚠️ **Historial sustituido (2026-10-05):** la solución provisional basada en
 > `entry_mode` quedó retirada. El contrato vigente es PAN + vencimiento `YYMM`,
 > sin Track 2, y se describe al inicio de este documento y en G-P1-06.
-Última revisión: 2026-10-06 (Cierre administrativo de lote en API)
+Última revisión: 2026-11-18 (Comprobante impreso de cierre de lote)
 
-> ✅ **Último cambio (2026-10-06, Cierre administrativo de lote):** la API
+> ✅ **Último cambio (2026-11-18, comprobante impreso de cierre de lote):**
+> mobile imprime un ticket único con el `batch_close_id`, la fecha y hora
+> persistidas en `closed_at`, y las cantidades por producto en la unidad
+> publicada por `/products` (`unidades` o `m3`). Una transacción
+> `VOIDED` suma en ventas brutas y resta en anulaciones, de acuerdo con el
+> contrato de la API que actualiza la venta original en lugar de crear otra
+> operación. Los totales generales conservan sólo conteos de operaciones, sin
+> sumar magnitudes heterogéneas. Los reintentos conservan el instante del corte.
+> Ver G-P2-10.
+
+> ✅ **Cambio anterior (2026-10-06, Cierre administrativo de lote):** la API
 > ahora delimita el lote vigente con `transactions.batch_close_id IS NULL` y
 > guarda cada corte en `batch_closes`, sin invocar ni modificar el procesador
 > legacy. El cierre persiste las operaciones incluidas, bloquea pagos
 > pendientes/ambiguos y prohíbe anulaciones posteriores. El endpoint de
 > listado devuelve sólo el lote actual; el endpoint de cierre devuelve el
-> comprobante de operaciones para impresión futura. El índice parcial de
+> comprobante de operaciones que mobile usa para imprimir. El índice parcial de
 > PostgreSQL `ix_transactions_terminal_current` contiene solamente las filas
 > actuales (`WHERE batch_close_id IS NULL`), por lo que el historial no escanea
 > cortes históricos. Ver G-P2-10.
@@ -696,8 +744,9 @@ Verifone (banda + térmica).
 
 
 
-| G-P0-07 | Impresión de ticket en térmica (Verifone) | partial | **2026-08-14:** impresión automática al aprobar la venta + reimpresión desde el detalle del historial. `ReceiptFormatter` (HTML térmico) en `mobile/lib/features/sales/domain/receipt_formatter.dart`; facade `ReceiptPrinter` (inicializa PSDK + `PsdkBridge.printHtml`) en `mobile/lib/features/sales/data/receipt_printer.dart`; disparo automático en `sale_status_screen.dart` (con estado imprimiendo/impreso/error + REIMPRIMIR) y botón IMPRIMIR TICKET en `sale_detail_screen.dart`. **2026-08-15:** fix de crash en `SaleStatusScreen` — `ModalRoute.of(context)` se llamaba en `initState()` (prohibido: usa `dependOnInheritedWidgetOfExactType`); se movió la lectura de argumentos y el disparo de impresión a `didChangeDependencies()` con flag `_initialized`. `flutter analyze` OK. **2026-09-28 (VE-12):** el lector suelta el PSDK al terminar la lectura, antes de que `ReceiptPrinter` vuelva a inicializar para el ticket. **2026-11-06:** la impresora reutiliza la sesión del lector. El arranque se reintenta hasta tres veces y un `printHTML` ya ejecutado no se reenvía. Una venta aprobada imprime original y copia. **2026-11-12:** validación física V660P de `OP-261111-00000003`: salieron original y copia con comercio, cupón y autorización reales, sin el perfil mock ni la línea de lote. TC-V-013 queda cubierto por esta pasada; sigue pendiente TC-V-018 (tres ventas seguidas). Última revisión: 2026-11-12. |
-| G-P0-08 | `installation_id` desde config de terminal | partial | Se inyecta vía `--dart-define=INSTALLATION_ID=...` en build. **2026-08-08:** default de `dev-term` → `05000001` en `mobile/lib/features/auth/data/auth_repository.dart` (terminal real GOBIERNO del demo; `dev-term` no existe en `terminales` → código 89). Pendiente: lectura runtime desde config del device. |
+| G-P0-07 | Impresión de ticket en térmica (Verifone) | partial | **2026-08-14:** impresión automática al aprobar la venta + reimpresión desde el detalle del historial. `ReceiptFormatter` (HTML térmico) en `mobile/lib/features/sales/domain/receipt_formatter.dart`; facade `ReceiptPrinter` (inicializa PSDK y llama a `PsdkBridge.printHtml`) en `mobile/lib/features/sales/data/receipt_printer.dart`; disparo automático en `sale_status_screen.dart` (con estado imprimiendo/impreso/error + REIMPRIMIR) y botón IMPRIMIR TICKET en `sale_detail_screen.dart`. **2026-08-15:** fix de crash en `SaleStatusScreen` — `ModalRoute.of(context)` se llamaba en `initState()` (prohibido: usa `dependOnInheritedWidgetOfExactType`); se movió la lectura de argumentos y el disparo de impresión a `didChangeDependencies()` con flag `_initialized`. `flutter analyze` OK. **2026-09-28 (VE-12):** el lector suelta el PSDK al terminar la lectura, antes de que `ReceiptPrinter` vuelva a inicializar para el ticket. **2026-11-06:** la impresora reutiliza la sesión del lector. El arranque se reintenta hasta tres veces y un `printHTML` ya ejecutado no se reenvía. Una venta aprobada imprime original y copia. **2026-11-12:** validación física V660P de `OP-261111-00000003`: salieron original y copia con comercio, cupón y autorización reales, sin el perfil mock ni la línea de lote. TC-V-013 queda cubierto por esta pasada; sigue pendiente TC-V-018 (tres ventas seguidas). **2026-11-18:** una consulta de saldo aprobada imprime automáticamente una sola copia cliente y permite reintentar un fallo conservando la fecha. El ticket toma nombre, domicilio, CUIT y código desde el comercio vigente de `AuthCubit`, usa `ACTUAL` como lote administrativo y no restaura `receipt_defaults.json`; sin comercio muestra error y no invoca la térmica. Evidencia: `mobile/lib/features/balance/presentation/screens/balance_status_screen.dart`, `mobile/lib/features/sales/{data/receipt_printer.dart,domain/receipt_defaults.dart,domain/receipt_formatter.dart}` y `mobile/test/{balance_receipt_test.dart,balance_status_screen_test.dart,receipt_printer_test.dart}`. Pendiente: validación física de consulta de saldo y de su reimpresión en V660P. Última revisión: 2026-11-18. |
+| G-P0-08 | `installation_id` desde config de terminal | partial | **2026-12-04:** Android consulta `terminal_settings.terminal_id` de VHQ al arrancar, cada 15 minutos y al volver al primer plano. El store conserva el último ID válido en almacenamiento seguro ante lecturas fallidas, vacías o inválidas. Si cambia el ID, espera a que el operador salga del flujo en curso, borra la sesión local y vuelve al login. `INSTALLATION_ID` queda como alternativa explícita y el demo `05000001` solo se aplica automáticamente en debug/profile. Evidencia: `mobile/lib/core/config/{terminal_config,terminal_store}.dart`, `MainActivity.kt`, `auth_cubit.dart`, 222 pruebas de Flutter y APK debug `android-arm`. Pendiente: cambiar el parámetro desde VHQ con la app abierta en un V660P y verificar la sincronización del agente, el nuevo login, DE41 y el comprobante. El build release se sigue en G-P0-24. Última revisión: 2026-12-04. |
+| G-P0-24 | R8 bloquea el APK release por clases faltantes del PaymentSDK | open | **2026-12-04:** `flutter build apk --release --target-platform android-arm --dart-define=API_BASE_URL=https://api.example/v1` falla en `:app:minifyReleaseWithR8`. R8 reporta clases de ZXing, USB Serial, Kotlin reflection y `com.verifone.sdi.payment_sdk.BR`. Se reprodujo la misma lista en `c76f659`, anterior a la integración de VHQ. El APK debug sí compila. **2026-12-05:** se reprodujo el mismo bloqueo al validar H6 con `USE_MSR_MOCK=true`. Última revisión: 2026-12-05. |
 | G-P0-09 | Android bloquea conexiones HTTP / red a backend local | done | `INTERNET` permanece en el manifest principal. **2026-11-12:** cleartext se habilita solo en los overlays debug/profile para el backend de laboratorio; release usa `networkSecurityConfig` con `cleartextTrafficPermitted="false"`. También existe CORS (`CORSMiddleware`) en API para compatibilidad web futura. Última revisión: 2026-11-12. |
 | G-P0-10 | ApiConfig usaba IP fija `10.0.2.2` incompatible con web y dispositivos reales | done | `SalesRepository` usa `ApiConfig.baseUrl` igual que los demás repositorios. **2026-11-12:** `10.0.2.2` queda exclusivamente como default de laboratorio Android en debug/profile. Release no tiene fallback y bloquea el arranque si no recibe una URL HTTPS válida por `--dart-define`. Última revisión: 2026-11-12. |
 | G-P0-11 | Política de contraseñas débil (solo valida longitud, no complejidad) | open | TC-010: contraseña `"12345678"` (solo números) fue aceptada en registro. La política solo valida mínimo 8 caracteres. No requiere mayúsculas, minúsculas, números ni símbolos. Ver hallazgo #8 en `docs/test_cases_index.md`. |
@@ -830,7 +879,7 @@ retención/borrado y auditoría efectiva de accesos.
 | G-P2-06 | Branding (logo en cabecera) + barra inferior en pantallas interactivas | done | **2026-11-09 (mockup `mobile/assets/Screen 1.jpg`):** se registró `assets/logo.png` en `pubspec.yaml`. Nuevos widgets `mobile/lib/core/widgets/brand_logo_image.dart` (logo blanco) y `mobile/lib/core/widgets/app_bottom_nav_bar.dart` (barra fija: ← atrás | botón VENTA → `AppRoutes.saleForm` | ⋯ "más" que abre desplegable blanco vía `HeaderMenuButton`). El logo se incorporó a las cabeceras de las **13 screens interactivas con ícono de usuario** (misma línea que el ícono; en `AuthHeader` se parametrizó `showLogo`) y la barra inferior se conectó al `Scaffold` de todas las pantallas interactivas (no está en Login/Registro, por no haber sesión ni barra útil; flecha atrás oculta en Procesando/Resultados). El ⋮ superior de las cabeceras se reemplazó por el "más" inferior y se eliminó `waiting_for_card_bottom_bar.dart` (el "VOLVER" ahora lo da la barra; el pop cancela la lectura MSR en `dispose`). `flutter analyze` OK + test de humo `mobile/test/app_bottom_nav_bar_test.dart`. Alcance actualizado en `docs/alcance.md`. **2026-11-09 (ajuste de menú):** el ⋯ "más" quedó con **Consultar saldo** y **Cerrar Lote** deshabilitados (pendientes de definición con el cliente) + **Historial de ventas**; "Cambiar Contraseña" se movió al menú del ícono de usuario (`UserMenuButton`). **2026-11-09 (ajuste):** el logo se removió de **Login** (`AuthHeader(showLogo: false)`) porque esa pantalla no tiene fila de ícono de usuario y el logo ocupaba una fila extra (desborde vertical); en su lugar, Login muestra `solidaridad_logo.png` centrado (`useSolidaridadLogo: true`) reemplazando el bloque "GAS TERMINAL". Registro conserva el logo. **2026-10-09 (refactor):** el menú "⋯ Más" quedó como UI pura: `MoreMenu` ya no navega (no importa `AppRoutes`), `MoreMenu.show` devuelve `MoreMenuOption?` y la navegación vive en `HeaderMenuButton`; los 3 callbacks propagados (`onClose`/`onBalanceSelected`/`onHistorySelected`) se unificaron en un único `onSelected`. `flutter analyze` OK, `flutter test` OK (24 tests). **2026-09-22 (cierre de lote):** el ítem **Cerrar Lote** del menú quedó **habilitado** y navega a la pantalla de resumen/cierre del lote actual; ver G-P2-10. **2026-09-23:** el subtítulo del ítem pasó a "Resumen del lote actual": la pantalla es informativa y no cierra el lote. |
 | G-P2-07 | Tope de DE4 y decimales de cantidad según la unidad (VE-08 / VE-09) | done | **2026-09-24 (VE-08):** tope único `9.999.999.999,99` (`MAX_AMOUNT_MINOR`) en `api/domain/money.py`, `payment-gateway/domain/amount.py` (esquema + authorize/void) y `AmountInputFormatter`. `pack_iso` valida la longitud fija de los campos ISO antes de armar la trama. **2026-09-25 (VE-09):** el formulario usa `unit` del catálogo (`unidad` entero, `m3` hasta 2 decimales). `CreateTransaction` rechaza una cantidad no entera en garrafas y tubos. `response_messages.py` y `response_mapper.py` traducen el DE39 `13` a «Monto inválido». |
 | G-P2-09 | Resultado de venta sin datos y ciclo del PSDK entre lectura e impresión | done | **2026-09-28 (VE-11):** `SaleStatusScreen` sin `OperationModel` ya no se dibuja como «¡Transacción Aprobada!»: avisa que faltan datos y vuelve atrás (`Navigator.maybePop`), igual que `sale_detail_screen.dart`. Test `mobile/test/sale_status_screen_test.dart`. **2026-09-28 (VE-12):** `readCard` libera el PSDK (`cancelReadMsr` → `tearDown`) antes de devolver el resultado, y el `dispose` de la pantalla de espera solo aborta una lectura todavía en curso. Ver G-P0-06 y G-P0-07. |
-| G-P2-10 | Cierre administrativo de lote y comprobante impreso | partial | **2026-10-06:** se decidió no integrar el cierre ISO `0500` ni modificar `payment_processor/legacy/`: para Solidaridad el lote es un corte administrativo, no una secuencia financiera rotativa. La migración `20261006_0007_administrative_batch_closes.py` crea `batch_closes`; `transactions.batch_close_id IS NULL` define el lote actual. `POST /v1/transactions/batch-close` se asocia al usuario y la terminal del token, exige `Idempotency-Key`, bloquea las filas actuales, rechaza pagos `PENDING`/`UNKNOWN`, crea el corte y devuelve las operaciones incluidas. `GET /v1/transactions` ahora devuelve sólo ese lote actual y `VoidTransaction` rechaza transacciones con `batch_close_id`, por lo que una venta cerrada no se anula desde la terminal. Flutter confirma el corte, conserva la misma clave para reintentos ambiguos y recibe el listado para conectarlo a impresión futura; ya no aplica un corte por día. El identificador visible es `ACTUAL`; el identificador durable del corte es `batch_close_id`, no el número fijo del procesador. **Pendiente:** ticket de cierre con `ReceiptPrinter`, consulta de cortes históricos/exportación y peso por producto desde backend. El total sigue en kg porque `amount` es cantidad y no hay precio público (D-3 de `docs/errores-ventas.md`); `batchKgPerUnit` sigue local. El cierre forzado legacy queda como antecedente operativo, pero no participa de este flujo. Evidencia: `api/{application/payments/close_batch.py,persistence/models/batch_close.py,persistence/repositories/transaction_repository.py}` y `mobile/lib/features/batch_close/**`; `make -C api check` OK (146 tests, cobertura 93%). |
+| G-P2-10 | Cierre administrativo de lote y comprobante impreso | partial | **2026-11-18:** mobile imprime un único ticket de cierre mediante `ReceiptPrinter`, agrupado por producto con código, etiqueta, orden y unidad provenientes de `GET /v1/products`. Se eliminó `batchKgPerUnit`: garrafas/tubos se presentan en unidades y granel en `m3`, sin fallback para códigos ausentes ni suma de magnitudes heterogéneas. Las transacciones `VOIDED` cuentan como venta bruta y también como anulación porque la API actualiza la venta original. La respuesta propaga `closed_at` hasta `BatchCloseClosed` y el ticket usa ese instante, por lo que un reintento conserva la fecha y hora del corte; una respuesta `201` sin identificador o fecha válidos se rechaza. El catálogo se comparte mediante un store de sesión que carga luego de login/restore, refresca cada 15 minutos y se inicializa de forma diferida ante el primer acceso. Evidencia: `mobile/lib/features/{sales/data/product_catalog_store.dart,sales/data/receipt_printer.dart,sales/domain/receipt_formatter.dart,batch_close}` y tests de store, repositorio, resumen, saldo e impresión mobile. **Pendiente:** reimpresión durable después de abandonar la pantalla y consulta de cortes históricos/exportación. **2026-10-06:** se decidió no integrar el cierre ISO `0500` ni modificar `payment_processor/legacy/`: el lote es un corte administrativo persistido en `batch_closes`; `transactions.batch_close_id IS NULL` define el lote actual, `POST /v1/transactions/batch-close` lo corta con idempotencia y `GET /v1/transactions` devuelve sólo el lote vigente. El cierre forzado legacy no participa de este flujo. Última revisión: 2026-11-18. |
 | G-P2-11 | Índices históricos de API ausentes de metadata ORM | open | **Detectado 2026-10-13 durante RA-04:** `alembic check` propone eliminar `ix_transaction_status_events_created_at`, `ix_transaction_status_events_transaction_id_created_at` e `ix_transactions_user_created_at` porque existen por migraciones previas pero no están declarados en los modelos SQLAlchemy. No afecta runtime ni el gate actual, pero vuelve riesgosa una futura autogeneración. El índice nuevo `ix_processor_jobs_available` sí quedó alineado entre migración y metadata. |
 | G-P2-12 | Watchdog de autorizaciones antiguas sin límite por iteración | open | **2026-11-10:** la consulta usa `FOR UPDATE SKIP LOCKED` y la matriz PostgreSQL verifica exclusión entre réplicas, pero todavía carga todas las candidatas disponibles en una vuelta. Pendiente: ordenar por `authorization_last_attempt_at, id`, aplicar un límite configurable y exponer métricas de backlog/antigüedad. |
 
@@ -856,7 +905,7 @@ Para no reabrir gaps resueltos, mantener aquí lo cerrado con evidencia breve.
 | Validación de PAN compatible con tarjetas MOD-TDF | API y gateway validan únicamente formato numérico y longitud (13–19); no aplican Luhn. Cubierto con el PAN del POC `6063001014007403`. |
 | Procesador valida terminal vigente (DE41) | `payment_processor` / authkig |
 | UI mobile de login, venta, review, status, historial (mock) | `mobile/` — login y nueva venta con tamaños de inputs, selector y botón ajustados a operación POS Verifone; contrato/backend incompletos (ver P0) |
-| `installation_id` unificado a terminal id (8 chars) en API | Modelo/seed alineados; falta wiring desde device (G-P0-08) |
+| `installation_id` unificado a terminal id (hasta 8 caracteres) en API | Lectura desde VHQ integrada en mobile. Falta validación física en V660P (G-P0-08). |
 | Base URL / ambientes en mobile | `ApiConfig` con `--dart-define` en `mobile/lib/core/config/api_config.dart` |
 | RegisterScreen conectado al backend | `mobile/lib/features/auth/presentation/screens/register_screen.dart` usa `BlocConsumer` + `AuthCubit.register()` |
 | Status screen con 3 estados (aprobado/rechazado/error conexión POSNET) | `PaymentResult` enum + `connectionError` flag en `SaleResponse`; naranja para pérdida de conectividad POSNET |

@@ -9,6 +9,8 @@
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <uses-permission android:name="com.verifone.permission.SEND_VERILYTICS_KPI" />
     <uses-permission android:name="com.verifone.sdi.platform.connection.USB_PERMISSION" />
+    <uses-permission android:name="com.verifone.permission.ACCESS_VHQ_SERVICE" />
+    <uses-permission android:name="com.verifone.permission.READ_VHQ_CONFIG" />
 
     <uses-feature
         android:name="android.hardware.usb.host"
@@ -53,6 +55,7 @@
 
          In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
     <queries>
+        <provider android:authorities="com.verifone.vhq.preferences" />
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>

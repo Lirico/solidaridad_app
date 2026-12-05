@@ -64,8 +64,14 @@ impresión de ticket.
 - La API envía el código de comercio asociado a la cuenta al gateway para
   ventas y consultas de saldo. El gateway lo transmite en ISO DE42; las
   anulaciones y reversos consultan el comercio asociado a la cuenta de la venta.
-- Identificador de terminal (`installation_id` / terminal id, 8 caracteres)
-  configurado en el dispositivo; el operador no lo inventa por operación.
+- Identificador de terminal (`installation_id`, hasta 8 caracteres) obtenido de
+  `terminal_settings.terminal_id` de VHQ en Verifone al arrancar, al volver al
+  primer plano y cada 15 minutos. La app guarda el último ID válido de VHQ en
+  almacenamiento seguro y lo conserva ante fallos o valores inválidos. Si
+  cambia el ID, la app espera a que el operador salga del flujo de operación
+  actual y pide volver a iniciar sesión. El ID activo se usa en el login y en
+  los comprobantes. `INSTALLATION_ID` es la alternativa para instalaciones sin
+  un ID de VHQ. El valor demo se reserva para debug/profile.
 - Pantalla inicial simple orientada a la venta.
 - Flujo de venta de gas:
   - selección de producto/especie (catálogo de gas);
@@ -89,8 +95,18 @@ impresión de ticket.
 - Mensajes de error comprensibles a partir de la respuesta del backend/procesador.
 - **Impresión de ticket** en la térmica del Verifone al completar la operación
   (cuando corresponda).
+- Una consulta de saldo aprobada imprime automáticamente un único ticket para
+  el cliente con el comercio vigente de la sesión, el lote administrativo
+  actual, la tarjeta enmascarada, el vencimiento y el saldo por producto en la
+  unidad publicada por `GET /v1/products`: unidades para garrafas/tubos y `m3`
+  para granel. No convierte ni suma cantidades heterogéneas en kg. Una consulta
+  rechazada no imprime; un fallo de la térmica permite reintentar sin cambiar
+  la fecha ni los datos del comprobante.
 - Comprobante en pantalla (respaldo / reimpresión visual).
-- Listado básico de transacciones y detalle/comprobante.
+- Listado básico de transacciones y detalle/comprobante. Los ítems del listado y
+  de la respuesta del cierre incluyen `product_label` con la etiqueta del
+  catálogo. El historial muestra esa etiqueta y usa el código cuando una
+  respuesta anterior no la incluye.
 - Manejo básico de carga, errores y reintentos (incluida idempotencia).
 - Build Android instalable en el modelo de terminal acordado.
 
@@ -119,14 +135,21 @@ las pantallas interactivas incluyen:
   terminal, no un cierre financiero contra el procesador. `GET
   /v1/transactions` muestra exclusivamente el lote vigente; `POST
   /v1/transactions/batch-close` asocia de forma atómica sus operaciones al corte
-  persistido y devuelve el listado que integrará la impresión futura. Después del
+  persistido y devuelve el listado que integra el ticket impreso. Después del
   corte esas operaciones ya no aparecen en el historial actual ni se pueden
   anular desde la terminal. El botón pide confirmación y rechaza el cierre si hay
   pagos o anulaciones en recuperación (`PENDING` / `UNDER_REVIEW`), para no
-  imprimir un resumen que pueda cambiar. El
-  total se expresa en **kg**: la API no publica importe/precio por producto. El
-  ticket impreso y el peso por producto desde backend quedan pendientes (ver
-  `docs/gaps.md`, G-P2-10).
+  imprimir un resumen que pueda cambiar. El resumen agrupa cantidades por
+  producto y conserva su unidad; no calcula un total en kg porque mezclar
+  unidades y `m3` requiere una conversión de negocio no definida.
+  `GET /v1/products` es la fuente de verdad del código, etiqueta, orden y
+  unidad; saldo y cierre rechazan un código que no exista en ese catálogo. El
+  ticket agrupa ventas brutas y anulaciones por producto; como la API representa
+  una anulación cambiando la venta original a `VOIDED`, esa operación suma en
+  ventas y también resta en anulaciones. La fecha y hora impresas son el
+  `closed_at` persistido por la API, por lo que no cambian al reintentar la
+  impresión. Los totales generales suman sólo cantidades de operaciones, no las
+  magnitudes incompatibles de productos distintos (ver `docs/gaps.md`, G-P2-10).
 
 Excepciones: la pantalla de presentación (splash), la pantalla "Iniciando"
 (spinner) y **Login/Registro** no llevan la barra inferior (en auth no hay
@@ -260,6 +283,9 @@ App Flutter (Verifone)
 - Debug y profile conservan HTTP únicamente para laboratorio. El manifest de
   release prohíbe cleartext mediante Android Network Security Configuration;
   los manifests de debug/profile lo habilitan de forma explícita.
+- La tarjeta simulada de banda está disponible en debug y profile mediante
+  `USE_MSR_MOCK`. El APK de release excluye la tarjeta y la lectura devuelve
+  un error si se activa ese flag.
 - Conectividad segura cloud → on-prem (p. ej. salida con IP fija autorizada).
 
 ---
@@ -268,7 +294,7 @@ App Flutter (Verifone)
 
 | Tema | Definición |
 |------|------------|
-| `installation_id` | Es el terminal id configurado en la terminal (hasta 8 caracteres). No lo define el cliente por cada venta. |
+| `installation_id` | Es el ID de terminal del procesador (hasta 8 caracteres), provisionado en VHQ para Android y almacenado localmente. Un cambio de ID exige iniciar una nueva sesión. |
 | Alta de terminal | La valida el procesador en la autorización. |
 | Captura principal | Lectura de banda en Verifone. |
 | Captura fallback | Ingreso manual. |
@@ -276,7 +302,7 @@ App Flutter (Verifone)
 | Confirmación de venta | No hay pantalla intermedia: una captura válida por banda o ingreso manual inicia el cobro y abre **Procesando Transacción**. Los medios futuros deben conservar el mismo comportamiento. |
 | Comprobante principal | Ticket impreso en térmica. |
 | Comprobante secundario | Visualización en pantalla / historial. |
-| Moneda/producto | Catálogo de productos de gas del backend (no ARS/USD genéricos del borrador mobile). Cada producto informa su unidad de medida con textos `singular` y `plural`: `unidad`/`unidades` para garrafas y tubos, y `m3`/`m3` para granel. |
+| Moneda/producto | Catálogo de productos de gas del backend (no ARS/USD genéricos del borrador mobile). Cada producto informa su unidad de medida con textos `singular` y `plural`: `unidad`/`unidades` para garrafas y tubos, y `m3`/`m3` para granel. Mobile carga el catálogo al iniciar o restaurar una sesión, lo mantiene en un store de sesión con refresco cada 15 minutos y fuerza una carga al primer acceso si todavía no fue inicializado. |
 
 ---
 

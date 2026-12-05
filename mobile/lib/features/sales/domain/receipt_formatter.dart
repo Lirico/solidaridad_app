@@ -1,4 +1,6 @@
 import '../../../core/formatters/amount_formatter.dart';
+import '../../../core/formatters/quantity_formatter.dart';
+import '../../batch_close/domain/batch_close_model.dart';
 import 'receipt_defaults.dart';
 import 'sale_model.dart';
 
@@ -15,11 +17,6 @@ enum ReceiptCopy { single, merchant, customer }
 /// datos real de la app mobile (`OperationModel` / `SalesCompleted`).
 class ReceiptFormatter {
   ReceiptFormatter._();
-
-  static const String terminalId = String.fromEnvironment(
-    'INSTALLATION_ID',
-    defaultValue: '05000001',
-  );
 
   static String _two(int n) => n.toString().padLeft(2, '0');
 
@@ -79,7 +76,7 @@ class ReceiptFormatter {
       buf.writeln('Lote: ${defaults.batchNumber}');
     }
     buf
-      ..writeln('Terminal: $terminalId')
+      ..writeln('Terminal: ${defaults.terminalId}')
       ..writeln('Tarjeta: ${maskPan(op.cardNumber)}')
       ..writeln('Autorización: ${defaults.authorizationCode}')
       ..writeln('Op: ${op.id}')
@@ -128,7 +125,7 @@ class ReceiptFormatter {
       _line('Cupón', defaults.couponNumber),
       if (defaults.batchNumber.trim().isNotEmpty)
         _line('Lote', defaults.batchNumber),
-      _line('Terminal', terminalId),
+      _line('Terminal', defaults.terminalId),
       _line('Tarjeta', maskPan(op.cardNumber)),
       _line('Autorización', defaults.authorizationCode),
       _line('Op', op.id),
@@ -163,6 +160,125 @@ class ReceiptFormatter {
         ? '<div class="firma">ORIGINAL COMERCIO</div>'
         : '';
 
+    return _document(
+      body:
+          '''
+  <table>
+    <tr>
+      <td class="l">${_esc(_formatDate(op.date))}</td>
+      <td class="c b">${_esc(defaults.issuerName)}<br/><span>${_esc(operationTypeLabel(op.result))}</span></td>
+      <td class="r">${_esc(_formatTime(op.date))}</td>
+    </tr>
+  </table>
+  <div class="c b merchant">${_esc(defaults.establishmentName)}</div>
+  <div class="c">${_esc(defaults.establishmentAddress)}</div>
+  <div class="c">${_esc(defaults.establishmentCuit)}</div>
+  <div class="detail">
+    ${lines.join('\n    ')}
+  </div>
+  <div class="c big status">${_esc(_statusLabel(op))}</div>
+  $declineReason
+  $verificationWarning
+  $signature
+  $customerLegend
+  $merchantLegend
+  <br/><br/><br/><br/><br/><br/><br/><br/><br/><br/><br/><br/>
+''',
+    );
+  }
+
+  /// Una consulta de saldo aprobada: un solo ticket, copia cliente.
+  ///
+  /// El encabezado, el comercio y los márgenes son los de [toHtml]. La línea
+  /// de saldo ocupa el lugar del resultado y queda a la izquierda, en negrita.
+  static String balanceToHtml({
+    required DateTime date,
+    required ReceiptDefaults defaults,
+    required String cardNumber,
+    required String expirationDate,
+    required List<ProductQuantity> balances,
+  }) {
+    final lines = <String>[
+      _line('Terminal', defaults.terminalId),
+      _line('Comercio', defaults.establishmentCode),
+      _line('Lote', defaults.batchNumber),
+      _line('Tarjeta', maskPan(cardNumber)),
+      _line('Vencimiento', formatCardExpiry(expirationDate)),
+    ];
+    final balanceLines = balances
+        .map(
+          (item) => _line(
+            item.product.label,
+            '${formatQuantityEsExact(item.quantity)} ${item.unitLabel}',
+            emphasize: true,
+          ),
+        )
+        .join('\n    ');
+    return _document(
+      body:
+          '''
+  <table>
+    <tr>
+      <td class="l">${_esc(_formatDate(date))}</td>
+      <td class="c b">${_esc(defaults.issuerName)}<br/><span>CONSULTA SALDO</span></td>
+      <td class="r">${_esc(_formatTime(date))}</td>
+    </tr>
+  </table>
+  <div class="c b merchant">${_esc(defaults.establishmentName)}</div>
+  <div class="c">${_esc(defaults.establishmentAddress)}</div>
+  <div class="c">${_esc(defaults.establishmentCuit)}</div>
+  <div class="detail">
+    ${lines.join('\n    ')}
+    <hr/>
+    <div class="b">SALDOS POR PRODUCTO</div>
+    $balanceLines
+  </div>
+  <div class="c b">COPIA CLIENTE</div>
+  <br/><br/><br/><br/><br/><br/><br/><br/><br/><br/><br/><br/>
+''',
+    );
+  }
+
+  /// Texto de la consulta de saldo, para pruebas y registro.
+  static String balanceToPlainText({
+    required DateTime date,
+    required ReceiptDefaults defaults,
+    required String cardNumber,
+    required String expirationDate,
+    required List<ProductQuantity> balances,
+  }) {
+    return [
+      '${_formatDate(date)}  ${defaults.issuerName}  ${_formatTime(date)}',
+      'CONSULTA SALDO',
+      defaults.establishmentName,
+      defaults.establishmentAddress,
+      defaults.establishmentCuit,
+      'Terminal: ${defaults.terminalId}',
+      'Comercio: ${defaults.establishmentCode}',
+      'Lote: ${defaults.batchNumber}',
+      'Tarjeta: ${maskPan(cardNumber)}',
+      'Vencimiento: ${formatCardExpiry(expirationDate)}',
+      'SALDOS POR PRODUCTO',
+      ...balances.map(productQuantityLine),
+      'COPIA CLIENTE',
+    ].join('\n');
+  }
+
+  static String productQuantityLine(ProductQuantity item) {
+    return '${item.product.label}: '
+        '${formatQuantityEsExact(item.quantity)} ${item.unitLabel}';
+  }
+
+  /// El vencimiento de la tarjeta llega como `YYMM`. En el papel se lee `MM/YY`.
+  static String formatCardExpiry(String value) {
+    final trimmed = value.trim();
+    if (RegExp(r'^\d{4}$').hasMatch(trimmed)) {
+      return '${trimmed.substring(2)}/${trimmed.substring(0, 2)}';
+    }
+    return trimmed;
+  }
+
+  static String _document({required String body}) {
     return '''
 <!DOCTYPE html>
 <html>
@@ -186,29 +302,131 @@ class ReceiptFormatter {
 </style>
 </head>
 <body>
+$body</body>
+</html>
+''';
+  }
+
+  /// Ticket de un corte cerrado. Un solo comprobante, sin firma.
+  static String batchCloseToHtml({
+    required DateTime date,
+    required ReceiptDefaults defaults,
+    required String batchNumber,
+    required BatchCloseTicket ticket,
+  }) {
+    final StringBuffer products = StringBuffer();
+    for (final BatchCloseProductSlip product in ticket.products) {
+      products
+        ..write('<div class="band">${_esc(product.label.toUpperCase())}</div>')
+        ..write('<div class="rows">')
+        ..write(
+          _batchProductRow(
+            'VENTAS',
+            product.salesCount,
+            product.salesQuantity,
+            product.unitLabel(product.salesQuantity),
+          ),
+        )
+        ..write(_batchProductRow('N. CREDITO', 0, 0, product.unitLabel(0)))
+        ..write(
+          _batchProductRow(
+            'ANULACIONES',
+            product.voidCount,
+            product.voidQuantity,
+            product.unitLabel(product.voidQuantity),
+          ),
+        )
+        ..write(
+          _batchProductRow(
+            'TOTAL',
+            product.totalCount,
+            product.totalQuantity,
+            product.unitLabel(product.totalQuantity),
+            emphasize: true,
+          ),
+        )
+        ..write('</div>');
+    }
+
+    return '''
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8"/>
+<style>
+  * { font: 18px monospace, monospace; }
+  body { margin: 0; padding: 8px; width: 100%; }
+  .c { text-align: center; }
+  .b { font-weight: bold; }
+  .big { font-size: 22px; font-weight: bold; }
+  table { width: 100%; border-collapse: collapse; }
+  td { vertical-align: top; padding: 2px 0; width: 33%; }
+  .l { text-align: left; }
+  .r { text-align: right; }
+  .merchant { margin-top: 22px; }
+  .detail { text-align: left; padding-top: 28px; }
+  .status { margin-top: 32px; margin-bottom: 44px; }
+  .firma { text-align: left; white-space: nowrap; }
+  hr { border: none; border-top: 1px dashed #000; margin: 22px 0 8px; }
+  .band { margin-top: 22px; padding: 6px 8px; background: #000; color: #fff; text-align: center; font-weight: bold; }
+  .rows { text-align: left; padding-top: 8px; }
+  .issuer { text-align: left; font-weight: bold; padding-bottom: 28px; }
+  .ok { text-align: center; font-weight: bold; margin-top: 32px; }
+</style>
+</head>
+<body>
   <table>
     <tr>
-      <td class="l">${_esc(_formatDate(op.date))}</td>
-      <td class="c b">${_esc(defaults.issuerName)}<br/><span>${_esc(operationTypeLabel(op.result))}</span></td>
-      <td class="r">${_esc(_formatTime(op.date))}</td>
+      <td class="l">${_esc(_formatDate(date))}</td>
+      <td class="c b">${_esc(defaults.issuerName)}<br/><span>CIERRE DE LOTE</span></td>
+      <td class="r">${_esc(_formatTime(date))}</td>
     </tr>
   </table>
   <div class="c b merchant">${_esc(defaults.establishmentName)}</div>
   <div class="c">${_esc(defaults.establishmentAddress)}</div>
   <div class="c">${_esc(defaults.establishmentCuit)}</div>
   <div class="detail">
-    ${lines.join('\n    ')}
+    ${_line('Terminal', defaults.terminalId)}
+    ${_line('Comercio', defaults.establishmentCode)}
+    ${_line('Lote', batchNumber)}
   </div>
-  <div class="c big status">${_esc(_statusLabel(op))}</div>
-  $declineReason
-  $verificationWarning
-  $signature
-  $customerLegend
-  $merchantLegend
+  $products
+  <hr/>
+  <div class="issuer">TOTALES POR EMISOR</div>
+  <div class="rows">
+    ${_batchCountRow('VENTAS', ticket.salesCount)}
+    ${_batchCountRow('N. CREDITO', 0)}
+    ${_batchCountRow('ANULACIONES', ticket.voidCount)}
+    ${_batchCountRow('TOTAL', ticket.totalCount, emphasize: true)}
+  </div>
+  <div class="ok">Cierre de lote OK</div>
   <br/><br/><br/><br/><br/><br/><br/><br/><br/><br/><br/><br/>
 </body>
 </html>
 ''';
+  }
+
+  static String _batchProductRow(
+    String label,
+    int count,
+    double quantity,
+    String unit, {
+    bool emphasize = false,
+  }) {
+    final String css = emphasize ? ' class="b"' : '';
+    final String countText = count.toString().padLeft(3, '0');
+    final String amount = '${formatQuantityEsExact(quantity)} $unit';
+    return '<div$css>${_esc(label)} $countText - ${_esc(amount)}</div>';
+  }
+
+  static String _batchCountRow(
+    String label,
+    int count, {
+    bool emphasize = false,
+  }) {
+    final String css = emphasize ? ' class="b"' : '';
+    final String countText = count.toString().padLeft(3, '0');
+    return '<div$css>${_esc(label)} $countText</div>';
   }
 
   static String _line(String label, String value, {bool emphasize = false}) {

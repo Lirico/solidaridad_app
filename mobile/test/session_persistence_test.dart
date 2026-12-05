@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter_secure_storage/test/test_flutter_secure_storage_platform.dart';
 import 'package:flutter_secure_storage_platform_interface/flutter_secure_storage_platform_interface.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:solidaridad_app/core/config/terminal_config.dart';
 import 'package:solidaridad_app/features/auth/data/auth_repository.dart';
 import 'package:solidaridad_app/features/auth/data/merchant_store.dart';
 import 'package:solidaridad_app/features/auth/data/secure_session_store.dart';
@@ -36,7 +37,11 @@ String unsignedJwt([Map<String, Object?> claims = const {}]) {
     return base64Url.encode(utf8.encode(jsonEncode(value))).replaceAll('=', '');
   }
 
-  return '${part({'alg': 'none'})}.${part(claims)}.sig';
+  final payload = {
+    'installation_id': TerminalConfig.labInstallationId,
+    ...claims,
+  };
+  return '${part({'alg': 'none'})}.${part(payload)}.sig';
 }
 
 class _Repository extends AuthRepository {
@@ -294,6 +299,32 @@ void main() {
     expect((cubit.state as AuthSuccess).user?.name, 'Ana');
     expect(cubit.merchant?.taxId, _merchant.taxId);
     await cubit.close();
+  });
+
+  test('una sesión de otra instalación se borra y vuelve al login', () async {
+    final store = MemorySessionStore();
+    await store.save(
+      PersistedSession(
+        user: User(
+          name: 'Ana',
+          email: 'ana@comercio.test',
+          token: unsignedJwt({'installation_id': '05000042'}),
+        ),
+        mustChangePassword: false,
+        merchant: _merchant,
+      ),
+    );
+    final cubit = AuthCubit(
+      authRepository: _Repository(const MerchantLookup.unavailable()),
+      sessionStore: store,
+    );
+    addTearDown(cubit.close);
+
+    await cubit.restore();
+
+    expect(cubit.state, isA<AuthInitial>());
+    expect(cubit.merchant, isNull);
+    expect(await store.read(), isNull);
   });
 
   test('el refresco exitoso actualiza el comercio guardado', () async {

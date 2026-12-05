@@ -7,11 +7,13 @@ import '../../data/merchant_store.dart';
 import '../../data/session_store.dart';
 import '../../domain/access_token.dart';
 import '../../domain/auth_model.dart';
+import '../../../sales/data/product_catalog_store.dart';
 import 'auth_state.dart';
 
 class AuthCubit extends Cubit<AuthState> {
   final AuthRepository _authRepository;
   final MerchantStore _merchantStore;
+  final ProductCatalogStore? _productCatalogStore;
   final SessionStore _sessionStore;
   final Duration _merchantRefreshInterval;
   final Duration _merchantRetryDelay;
@@ -21,6 +23,8 @@ class AuthCubit extends Cubit<AuthState> {
   final void Function(String) _log;
   final DateTime Function() _now;
   PersistedSession? _session;
+  Future<void> _sessionWrites = Future<void>.value();
+  int _sessionGeneration = 0;
   int _merchantRefreshGeneration = 0;
   String? _activeMerchantToken;
   Timer? _merchantRefreshTimer;
@@ -28,6 +32,7 @@ class AuthCubit extends Cubit<AuthState> {
   AuthCubit({
     required this._authRepository,
     MerchantStore? merchantStore,
+    this._productCatalogStore,
     SessionStore? sessionStore,
     this._merchantRefreshInterval = const Duration(minutes: 15),
     this._merchantRetryDelay = const Duration(seconds: 1),
@@ -46,48 +51,65 @@ class AuthCubit extends Cubit<AuthState> {
            schedule ?? ((duration, callback) => Timer(duration, callback)),
        _log = log ?? debugPrint,
        _now = now ?? DateTime.now,
-       super(const AuthInitial());
+       super(const AuthInitial()) {
+    _authRepository.terminalStore?.addListener(_terminalChanged);
+  }
 
   Merchant? get merchant => _merchantStore.current;
+  String get installationId => _authRepository.installationId;
 
-  /// Recupera la sesión guardada. Un token sin `exp` sigue vigente; uno con
-  /// `exp` vencido, o un registro ilegible, vuelve al login.
+  void _terminalChanged() {
+    final needsLogin =
+        _session != null || state is AuthSuccess || state is AuthLoading;
+    unawaited(_dropMemoryAndStorage());
+    emit(AuthTerminalChanged(requiresLogin: needsLogin));
+  }
+
+  /// Recupera una sesión vigente asociada a la instalación actual.
   Future<void> restore() async {
+    final generation = _sessionGeneration;
     PersistedSession? saved;
     try {
       saved = await _sessionStore.read();
     } catch (error) {
       _log('No se pudo leer la sesión guardada ($error).');
     }
-    if (isClosed) return;
+    if (!_isCurrentSession(generation)) return;
     if (saved == null ||
-        accessTokenStatus(saved.user.token, now: _now()) !=
+        accessTokenStatus(
+              saved.user.token,
+              now: _now(),
+              installationId: installationId,
+            ) !=
             AccessTokenStatus.valid) {
-      if (saved != null) await _clearStoredSession();
-      _session = null;
-      _merchantStore.clear();
-      if (!isClosed) emit(const AuthInitial());
+      await _forget(const AuthInitial());
       return;
     }
 
+    if (_session?.user.token != saved.user.token) _sessionGeneration++;
+    final restoreGeneration = _sessionGeneration;
     await _persist(saved);
-    if (isClosed) return;
+    if (!_isCurrentSession(restoreGeneration)) return;
     emit(_successFrom(saved));
     _startMerchantRefresh(saved.user);
+    _startProductCatalog(saved.user);
   }
 
   Future<void> login({
     required String usernameOrEmail,
     required String password,
   }) async {
-    await _dropMemoryAndStorage();
+    final cleared = _dropMemoryAndStorage();
+    final generation = _sessionGeneration;
     emit(const AuthLoading());
+    await cleared;
+    if (!_isCurrentSession(generation)) return;
 
     final response = await _authRepository.login(
       usernameOrEmail: usernameOrEmail,
       password: password,
     );
-    if (isClosed) return;
+    if (!_isCurrentSession(generation)) return;
 
     if (response.isSuccess && response.user != null) {
       final session = PersistedSession(
@@ -96,9 +118,10 @@ class AuthCubit extends Cubit<AuthState> {
         merchant: response.merchant,
       );
       await _persist(session);
-      if (isClosed) return;
+      if (!_isCurrentSession(generation)) return;
       emit(_successFrom(session, message: response.message));
       _startMerchantRefresh(response.user!);
+      _startProductCatalog(response.user!);
     } else {
       emit(AuthError(message: response.message));
     }
@@ -109,18 +132,22 @@ class AuthCubit extends Cubit<AuthState> {
     required String email,
     required String password,
   }) async {
-    await _dropMemoryAndStorage();
+    final cleared = _dropMemoryAndStorage();
+    final generation = _sessionGeneration;
     emit(const AuthLoading());
+    await cleared;
+    if (!_isCurrentSession(generation)) return;
 
     final response = await _authRepository.register(
       name: name,
       email: email,
       password: password,
     );
-    if (isClosed) return;
+    if (!_isCurrentSession(generation)) return;
 
     if (response.isSuccess && response.user != null) {
       emit(AuthSuccess(user: response.user!, message: response.message));
+      _startProductCatalog(response.user!);
     } else {
       emit(AuthError(message: response.message));
     }
@@ -130,6 +157,7 @@ class AuthCubit extends Cubit<AuthState> {
     required String currentPassword,
     required String newPassword,
   }) async {
+    final sessionGeneration = _sessionGeneration;
     final previous = state is AuthSuccess ? state as AuthSuccess : null;
     final baseline =
         _session ??
@@ -147,7 +175,7 @@ class AuthCubit extends Cubit<AuthState> {
       newPassword: newPassword,
       token: baseline?.user.token ?? previous?.user?.token ?? '',
     );
-    if (isClosed) return;
+    if (!_isCurrentSession(sessionGeneration)) return;
 
     if (response.sessionExpired) {
       await _forget(AuthSessionExpired(message: response.message));
@@ -160,7 +188,7 @@ class AuthCubit extends Cubit<AuthState> {
       );
       if (updated != null) {
         await _persist(updated);
-        if (isClosed) return;
+        if (!_isCurrentSession(sessionGeneration)) return;
         emit(_successFrom(updated, message: response.message));
       } else {
         emit(
@@ -180,6 +208,32 @@ class AuthCubit extends Cubit<AuthState> {
     final generation = ++_merchantRefreshGeneration;
     _activeMerchantToken = user.token;
     _scheduleNextMerchantRefresh(user.token, generation);
+  }
+
+  void _startProductCatalog(User user) {
+    final store = _productCatalogStore;
+    if (store == null) return;
+    unawaited(
+      store.start(
+        token: user.token,
+        onSessionExpired: () async {
+          if (isClosed || !_isActiveSessionToken(user.token)) {
+            return;
+          }
+          await _forget(
+            const AuthSessionExpired(
+              message: 'Su sesión ha expirado. Vuelva a iniciar sesión.',
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  bool _isActiveSessionToken(String token) {
+    if (_session?.user.token == token) return true;
+    final current = state;
+    return current is AuthSuccess && current.user?.token == token;
   }
 
   void _scheduleNextMerchantRefresh(String token, int generation) {
@@ -281,33 +335,40 @@ class AuthCubit extends Cubit<AuthState> {
     if (clearMerchant) _merchantStore.clear();
   }
 
-  Future<void> _persist(PersistedSession session) async {
+  bool _isCurrentSession(int generation) =>
+      !isClosed && generation == _sessionGeneration;
+
+  Future<void> _persist(PersistedSession session) {
     _session = session;
     _merchantStore.replace(session.merchant);
-    try {
-      await _sessionStore.save(session);
-    } catch (error) {
-      _log('No se pudo guardar la sesión ($error).');
-    }
+    return _writeSession(() => _sessionStore.save(session), 'guardar');
   }
 
-  Future<void> _clearStoredSession() async {
-    try {
-      await _sessionStore.clear();
-    } catch (error) {
-      _log('No se pudo borrar la sesión guardada ($error).');
-    }
+  Future<void> _writeSession(Future<void> Function() write, String action) {
+    // Un guardado pendiente del token anterior debe terminar antes de borrarlo.
+    _sessionWrites = _sessionWrites.then((_) async {
+      try {
+        await write();
+      } catch (error) {
+        _log('No se pudo $action la sesión ($error).');
+      }
+    });
+    return _sessionWrites;
   }
 
-  Future<void> _dropMemoryAndStorage() async {
+  Future<void> _dropMemoryAndStorage() {
+    _sessionGeneration++;
     _session = null;
+    _productCatalogStore?.stop(clear: true);
     _stopMerchantRefresh(clearMerchant: true);
-    await _clearStoredSession();
+    return _writeSession(_sessionStore.clear, 'borrar');
   }
 
   Future<void> _forget(AuthState next) async {
-    await _dropMemoryAndStorage();
-    if (!isClosed) emit(next);
+    final cleared = _dropMemoryAndStorage();
+    final generation = _sessionGeneration;
+    await cleared;
+    if (_isCurrentSession(generation)) emit(next);
   }
 
   AuthSuccess _successFrom(PersistedSession session, {String? message}) {
@@ -329,16 +390,20 @@ class AuthCubit extends Cubit<AuthState> {
   void resetState() {
     final session = _session;
     if (session == null) {
+      _productCatalogStore?.stop(clear: true);
       _stopMerchantRefresh(clearMerchant: true);
       emit(const AuthInitial());
       return;
     }
     _merchantStore.replace(session.merchant);
     emit(_successFrom(session));
+    _startProductCatalog(session.user);
   }
 
   @override
   Future<void> close() {
+    _authRepository.terminalStore?.removeListener(_terminalChanged);
+    _productCatalogStore?.stop(clear: true);
     _stopMerchantRefresh(clearMerchant: true);
     return super.close();
   }

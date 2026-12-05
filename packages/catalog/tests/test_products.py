@@ -7,6 +7,7 @@ from solidaridad_catalog import (
     parse_processor_code,
     parse_product,
     processor_code,
+    product_label,
     requires_integer_quantity,
 )
 
@@ -21,6 +22,7 @@ def test_list_products_returns_active_catalog() -> None:
     assert products[0].unit.plural == "unidades"
     assert products[-1].unit.singular == "m3"
     assert products[-1].unit.plural == "m3"
+    assert product_label(Product.TUBO_45) == "Tubo 45 kg"
 
 
 def test_parse_product_and_processor_code() -> None:

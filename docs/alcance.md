@@ -175,7 +175,9 @@ carrito/"VENTA" blancos, contenido dentro del menú de 64dp.
 
 ### 2.2 Backend / API pública
 
-- API pública segura para la app.
+- API pública segura para la app. `APP_ENV` admite solo `local` y
+  `production`; la documentación interactiva y OpenAPI se publican solo en
+  `local`.
 - Autenticación, sesión por token, cambio de contraseña.
 - Validación de usuario habilitado (según política de altas).
 - **Provisión de usuarios centralizada**: los usuarios (empleados) son dados

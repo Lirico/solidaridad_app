@@ -13,8 +13,8 @@ LAB_DATABASE_USER = "solidaridad"
 LAB_DATABASE_PASSWORD = "solidaridad"
 LAB_DATABASE_CREDENTIALS = f"{LAB_DATABASE_USER}:{LAB_DATABASE_PASSWORD}"
 MIN_NON_LOCAL_JWT_SECRET_LENGTH = 32
-KNOWN_APP_ENVS = frozenset({"dev", "local", "prod", "production", "staging", "test"})
-DOCS_ENVS = frozenset({"dev", "local", "test"})
+KNOWN_APP_ENVS = frozenset({"local", "production"})
+DOCS_ENVS = frozenset({"local"})
 
 
 class LabSecretsError(RuntimeError):

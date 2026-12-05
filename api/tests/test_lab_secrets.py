@@ -126,12 +126,14 @@ def test_blank_app_env_refuses_startup(
         get_settings()
 
 
+@pytest.mark.parametrize("app_env", ["qa", "dev", "test", "staging", "prod"])
 def test_unknown_app_env_refuses_startup(
     isolated_settings: None,
     monkeypatch: pytest.MonkeyPatch,
+    app_env: str,
 ) -> None:
     del isolated_settings
-    monkeypatch.setenv("APP_ENV", "qa")
+    monkeypatch.setenv("APP_ENV", app_env)
 
     with pytest.raises(LabSecretsError, match="no es un ambiente conocido"):
         get_settings()

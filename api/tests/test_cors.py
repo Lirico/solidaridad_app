@@ -76,10 +76,6 @@ def test_origin_with_path_is_rejected() -> None:
 
 def test_docs_stay_in_the_lab_and_disappear_in_production() -> None:
     assert docs_enabled(_settings(app_env="local")) is True
-    assert docs_enabled(_settings(app_env="dev")) is True
-    assert docs_enabled(_settings(app_env="test")) is True
-    assert docs_enabled(_settings(app_env="staging")) is False
-    assert docs_enabled(_settings(app_env="prod")) is False
     assert docs_enabled(_settings(app_env="production")) is False
 
     with _client(_settings(app_env="local")) as local:

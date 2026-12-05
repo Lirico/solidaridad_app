@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:solidaridad_app/core/config/terminal_config.dart';
 import 'package:solidaridad_app/features/auth/data/auth_repository.dart';
 import 'package:solidaridad_app/features/auth/data/session_store.dart';
 import 'package:solidaridad_app/features/auth/domain/auth_model.dart';
@@ -136,7 +137,8 @@ class _AuthRepository extends AuthRepository {
 String _unsignedJwt() {
   String part(Object value) =>
       base64Url.encode(utf8.encode(jsonEncode(value))).replaceAll('=', '');
-  return '${part({'alg': 'none'})}.${part(<String, Object?>{})}.sig';
+  final claims = {'installation_id': TerminalConfig.labInstallationId};
+  return '${part({'alg': 'none'})}.${part(claims)}.sig';
 }
 
 void main() {

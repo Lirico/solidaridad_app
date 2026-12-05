@@ -59,9 +59,11 @@ class _SaleStatusScreenState extends State<SaleStatusScreen> {
   }
 
   ReceiptDefaults? _defaultsFor(OperationModel operation) {
-    final merchant = context.read<AuthCubit>().merchant;
+    final auth = context.read<AuthCubit>();
+    final merchant = auth.merchant;
     if (merchant == null) return null;
     return ReceiptDefaults.forSale(
+      terminalId: auth.installationId,
       merchantCode: merchant.code,
       merchantName: merchant.name,
       merchantAddress: merchant.address,

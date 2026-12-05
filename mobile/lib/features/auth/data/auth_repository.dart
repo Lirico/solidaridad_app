@@ -3,29 +3,28 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:http/http.dart' as http;
 import '../../../core/config/api_config.dart';
+import '../../../core/config/terminal_config.dart';
+import '../../../core/config/terminal_store.dart';
 import '../domain/auth_model.dart';
-
-/// Simple in-memory installation ID generator.
-///
-/// In a production app this would be persisted (e.g. SharedPreferences).
-String _resolveInstallationId() {
-  // Use a compile-time constant or fall back to the default terminal id.
-  // NOTE: 05000001 is a real terminal (GOBIERNO) used for the local demo,
-  // not a throwaway dev-only value.
-  const fromDefine = String.fromEnvironment(
-    'INSTALLATION_ID',
-    defaultValue: '05000001',
-  );
-  return fromDefine;
-}
 
 class AuthRepository {
   final http.Client _httpClient;
   final String _baseUrl;
+  final String _installationId;
+  final TerminalStore? terminalStore;
 
-  AuthRepository({http.Client? httpClient, String? baseUrl})
-    : _httpClient = httpClient ?? http.Client(),
-      _baseUrl = baseUrl ?? ApiConfig.baseUrl;
+  AuthRepository({
+    http.Client? httpClient,
+    String? baseUrl,
+    this._installationId = TerminalConfig.labInstallationId,
+    this.terminalStore,
+  }) : _httpClient = httpClient ?? http.Client(),
+       _baseUrl = baseUrl ?? ApiConfig.baseUrl;
+
+  String get installationId {
+    final store = terminalStore;
+    return store == null ? _installationId : store.installationId!;
+  }
 
   Future<AuthResponse> login({
     required String usernameOrEmail,
@@ -41,7 +40,7 @@ class AuthRepository {
             body: jsonEncode({
               'username': usernameOrEmail,
               'password': password,
-              'installation_id': _resolveInstallationId(),
+              'installation_id': installationId,
             }),
           )
           .timeout(const Duration(seconds: 15));
@@ -102,7 +101,7 @@ class AuthRepository {
               'name': name,
               'email': email,
               'password': password,
-              'installation_id': _resolveInstallationId(),
+              'installation_id': installationId,
             }),
           )
           .timeout(const Duration(seconds: 15));

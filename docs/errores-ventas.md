@@ -60,7 +60,7 @@ PENDING ──► APPROVED ──► VOIDED
 | VE-10 | P2 | Tras una anulación ambigua (`UNKNOWN`) no hay camino de resolución: la venta no se puede volver a anular ni consultar | TC-V-016 | G-P2-08 · G-P0-12 |
 | VE-11 | P2 | Corregido: `SaleStatusScreen` sin `OperationModel` avisa que faltan datos y vuelve atrás, en lugar de dibujarse como aprobada | — (latente, cubierto por test de widget) | G-P2-09 |
 | VE-12 | P2 | Ciclo PSDK en la pantalla de espera: sin `tearDown` tras el éxito y `dispose()` sin `await` → riesgo de romper la impresión | TC-V-013 · TC-V-018 | G-P2-09 |
-| VE-13 | P3 | El terminal id sale de `--dart-define=INSTALLATION_ID` (default `05000001`): todos los APK sin el define reportan la misma terminal | TC-V-008 | G-P0-08 |
+| VE-13 | P3 | Identidad de terminal desde VHQ integrada. Validación física pendiente. | TC-V-008 | G-P0-08 |
 | VE-14 | P3 | Fallback silencioso de catálogo/historial y contrato `unit` del catálogo ignorado en la UI | TC-V-006 · TC-V-015 | G-P1-07 |
 
 ---
@@ -422,28 +422,23 @@ lectura → resultado → impresión con un único dueño del SDK.
 
 ---
 
-### VE-13 · P3 · Identidad del terminal por `--dart-define` (default `05000001`)
+### VE-13 · P3 · Identidad del terminal desde VHQ
 
-**Síntoma.** Todo APK compilado sin `--dart-define=INSTALLATION_ID=...` se
-identifica como la terminal demo: las ventas se autorizan y se listan contra
-`05000001` (una sola "caja" lógica para todos los dispositivos).
+**Síntoma original.** Todo APK compilado sin `--dart-define=INSTALLATION_ID=...`
+se identificaba como `05000001`. El backend atribuía las ventas y el historial de
+esos equipos a la misma terminal demo.
 
-**Evidencia.** `mobile/lib/features/auth/data/auth_repository.dart:8-20`
-(`String.fromEnvironment('INSTALLATION_ID', defaultValue: '05000001')`) usado en
-`login` (`:44`) y `register` (`:104`); la API hace `upsert` de esa instalación
-(`api/application/auth/login_user.py:53`) y el token la lleva como
-`installation_id`, que además filtra el historial
-(`transactions_controller.py:62-66`) y es el DE41 que valida el procesador.
+**Cambio del 2026-12-04.** `mobile/lib/core/config/terminal_config.dart`
+lee `terminal_settings.terminal_id` de VHQ. `TerminalStore` refresca ese ID al
+arrancar, cada 15 minutos y al volver al primer plano. Conserva el último valor
+válido en almacenamiento seguro y requiere un nuevo login cuando cambia el ID
+activo. `AuthRepository` lo envía como `installation_id`; la API lo incorpora
+al token, filtra el historial y lo transmite al procesador en DE41.
 
-**Impacto.** Riesgo operativo de mezclar ventas entre terminales y de fallos
-`89` (terminal desconocida) al usar el APK en otro equipo. Ya registrado como
-G-P0-08; se relee acá porque condiciona cualquier prueba de venta.
-
-**Cómo se reproduce.** TC-V-008 (APK con `INSTALLATION_ID=99999999` → DE39 `89`).
-
-**Fix sugerido.** Derivar el terminal del dispositivo/configuración persistida
-(ver ramas `feature/dynamic-terminal-id`, `feature/front_serial_to_backend`) y
-mostrarlo en la UI de login/estado.
+**Validación pendiente.** En el V660P, cambiar el ID desde VHQ con la app
+abierta, iniciar sesión con el nuevo ID y verificar el DE41 de una operación y
+el comprobante. Para TC-V-008, un ID desconocido en el procesador debe devolver
+DE39 `89`.
 
 ---
 
@@ -560,7 +555,7 @@ docker pause solidaridad-processor-auth     # y luego: docker unpause solidarida
 | D-4 | `error_code` estable en API/gateway (VE-06, BN-01/BN-03/BN-04) | agregarlo ahora vs seguir con textos en español | cada cambio de copy rompe el cliente y el diagnóstico en campo |
 | D-5 | Estado "ambiguo" en la UI de venta y reverso automático (VE-04, G-P1-09) | agregar `PaymentResult.unknown` + reverso `0400`; o al menos cambiar el copy | reintentos del operador con riesgo de doble cobro |
 | D-6 | Política de reintento desde la UI (VE-03, G-P1-02) | mismo `Idempotency-Key` guardada en el estado + botón REINTENTAR; o reenvío automático | idempotencia decorativa y doble tap sin protección |
-| D-7 | Identidad del terminal (VE-13, G-P0-08) | `--dart-define` (hoy) vs derivar del dispositivo/configuración persistida | ventas atribuidas a la terminal demo y `89` en equipos nuevos |
+| D-7 | Identidad del terminal (VE-13, G-P0-08) | **Implementado (2026-12-04):** VHQ como fuente primaria, `INSTALLATION_ID` como alternativa | Validación física pendiente en V660P. |
 
 ---
 

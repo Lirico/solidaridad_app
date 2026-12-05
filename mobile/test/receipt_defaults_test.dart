@@ -22,6 +22,7 @@ OperationModel _operation({
 void main() {
   test('forSale usa el comercio de la cuenta y el cupón de la venta', () {
     final defaults = ReceiptDefaults.forSale(
+      terminalId: '05000042',
       merchantCode: '014114',
       merchantName: 'COMERCIO REAL',
       merchantAddress: 'Alem 100',
@@ -46,6 +47,7 @@ void main() {
 
   test('sin ciudad la dirección queda sola', () {
     final defaults = ReceiptDefaults.forSale(
+      terminalId: '05000042',
       merchantCode: '014114',
       merchantName: 'COMERCIO REAL',
       merchantAddress: 'Alem 100',
@@ -59,6 +61,7 @@ void main() {
 
   test('sin receipt el cupón y la autorización quedan vacíos', () {
     final defaults = ReceiptDefaults.forSale(
+      terminalId: '05000042',
       merchantCode: '014114',
       merchantName: 'COMERCIO REAL',
       merchantAddress: 'Alem 100',

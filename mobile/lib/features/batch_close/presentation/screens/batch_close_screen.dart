@@ -79,7 +79,8 @@ class _BatchCloseScreenState extends State<BatchCloseScreen> {
 
   Future<void> _printClosedTicket(BatchCloseClosed closed) async {
     if (_printing) return;
-    final merchant = context.read<AuthCubit>().merchant;
+    final auth = context.read<AuthCubit>();
+    final merchant = auth.merchant;
     if (merchant == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -111,6 +112,7 @@ class _BatchCloseScreenState extends State<BatchCloseScreen> {
       ReceiptFormatter.batchCloseToHtml(
         date: closed.closedAt,
         defaults: ReceiptDefaults.forMerchant(
+          terminalId: auth.installationId,
           merchantCode: merchant.code,
           merchantName: merchant.name,
           merchantAddress: merchant.address,

@@ -24,6 +24,7 @@ OperationModel _operation() {
 
 ReceiptDefaults _defaults() {
   return ReceiptDefaults.forSale(
+    terminalId: '05000042',
     merchantCode: '014114',
     merchantName: 'COMERCIO REAL',
     merchantAddress: 'Alem 100',
@@ -169,6 +170,7 @@ void main() {
     final PrintResult result = await printer.printBalanceTicket(
       date: DateTime(2026, 11, 12, 17, 27, 4),
       defaults: ReceiptDefaults.forMerchant(
+        terminalId: '05000042',
         merchantCode: '014114',
         merchantName: 'COMERCIO REAL',
         merchantAddress: 'Alem 100',

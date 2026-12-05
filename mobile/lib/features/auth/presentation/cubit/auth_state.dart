@@ -39,3 +39,10 @@ class AuthError extends AuthState {
 class AuthSessionExpired extends AuthState {
   const AuthSessionExpired({super.message});
 }
+
+class AuthTerminalChanged extends AuthState {
+  final bool requiresLogin;
+
+  const AuthTerminalChanged({required this.requiresLogin})
+    : super(message: 'Cambió el ID de terminal. Volvé a iniciar sesión.');
+}

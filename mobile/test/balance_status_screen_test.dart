@@ -41,6 +41,7 @@ const List<ProductInfo> _products = <ProductInfo>[
 ];
 
 ReceiptDefaults _fallbackDefaults() => ReceiptDefaults.forMerchant(
+  terminalId: '05000042',
   merchantCode: '000000',
   merchantName: 'Fallback',
   merchantAddress: '',
@@ -58,7 +59,7 @@ class _SeededBalanceCubit extends BalanceCubit {
 class _SeededAuthCubit extends AuthCubit {
   _SeededAuthCubit({Merchant? merchant})
     : super(
-        authRepository: AuthRepository(),
+        authRepository: AuthRepository(installationId: '05000042'),
         merchantStore: MerchantStore()..replace(merchant),
       ) {
     emit(
@@ -144,6 +145,7 @@ void main() {
     );
     call.called(1);
     final defaults = call.captured[0] as ReceiptDefaults;
+    expect(defaults.terminalId, '05000042');
     expect(defaults.establishmentCode, _merchant.code);
     expect(defaults.establishmentName, _merchant.name);
     expect(defaults.establishmentAddress, 'Alem 100, Tolhuin');

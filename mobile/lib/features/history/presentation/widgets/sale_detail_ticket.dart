@@ -61,7 +61,7 @@ class SaleDetailTicket extends StatelessWidget {
       'Cupón: ${defaults.couponNumber}',
       if (defaults.batchNumber.trim().isNotEmpty)
         'Lote: ${defaults.batchNumber}',
-      'Terminal: ${ReceiptFormatter.terminalId}',
+      'Terminal: ${defaults.terminalId}',
       'Tarjeta: ${ReceiptFormatter.maskPan(operation.cardNumber)}',
       'Autorización: ${defaults.authorizationCode}',
       'Op: ${operation.id}',

@@ -57,7 +57,9 @@ class _VoidCardScreenState extends State<VoidCardScreen> {
       expirationDate: expiration.isEmpty ? null : expiration,
     );
 
-    if (!mounted) return;
+    if (!mounted || context.read<AuthCubit>().state.user?.token != user.token) {
+      return;
+    }
 
     if (voidResult.sessionExpired) {
       context.read<AuthCubit>().logout();

@@ -139,9 +139,11 @@ class _BalanceStatusScreenState extends State<BalanceStatusScreen> {
   }
 
   ReceiptDefaults? _receiptDefaults() {
-    final merchant = context.read<AuthCubit>().merchant;
+    final auth = context.read<AuthCubit>();
+    final merchant = auth.merchant;
     if (merchant == null) return null;
     return ReceiptDefaults.forMerchant(
+      terminalId: auth.installationId,
       merchantCode: merchant.code,
       merchantName: merchant.name,
       merchantAddress: merchant.address,

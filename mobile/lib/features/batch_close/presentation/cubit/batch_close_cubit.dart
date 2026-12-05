@@ -10,17 +10,20 @@ class BatchCloseCubit extends Cubit<BatchCloseState> {
   static const String currentBatchNumber = 'ACTUAL';
 
   final BatchCloseRepository repository;
+  int _resetGeneration = 0;
 
   BatchCloseCubit({required this.repository})
     : super(const BatchCloseInitial());
 
   /// Carga las ventas del lote actual y arma el resumen.
   Future<void> loadCurrentBatch({required String token}) async {
+    final generation = _resetGeneration;
     emit(const BatchCloseLoading());
 
     final BatchCloseLoadResult result = await repository.loadOperations(
       token: token,
     );
+    if (isClosed || generation != _resetGeneration) return;
 
     if (result.sessionExpired) {
       emit(const BatchCloseSessionExpired());
@@ -38,16 +41,25 @@ class BatchCloseCubit extends Cubit<BatchCloseState> {
       return;
     }
 
-    emit(
-      BatchCloseLoaded(
-        summary: BatchSummary.fromOperations(
-          operations: result.operations,
-          batchNumber: currentBatchNumber,
-          isPartial: result.isPartial,
-          catalog: result.products,
+    try {
+      emit(
+        BatchCloseLoaded(
+          summary: BatchSummary.fromOperations(
+            operations: result.operations,
+            products: result.products,
+            batchNumber: currentBatchNumber,
+            isPartial: result.isPartial,
+          ),
         ),
-      ),
-    );
+      );
+    } on StateError {
+      emit(
+        const BatchCloseFailed(
+          message:
+              'El catálogo de productos no coincide con las operaciones del lote.',
+        ),
+      );
+    }
   }
 
   /// Cierra el lote actual. La misma clave se conserva para reintentar una
@@ -64,11 +76,13 @@ class BatchCloseCubit extends Cubit<BatchCloseState> {
     };
     if (summary == null) return;
 
-    emit(BatchCloseClosing(summary: summary));
+    final closing = BatchCloseClosing(summary: summary);
+    emit(closing);
     final BatchCloseSubmitResult result = await repository.closeCurrentBatch(
       token: token,
       idempotencyKey: idempotencyKey,
     );
+    if (isClosed || !identical(state, closing)) return;
     if (result.sessionExpired) {
       emit(const BatchCloseSessionExpired());
       return;
@@ -82,15 +96,29 @@ class BatchCloseCubit extends Cubit<BatchCloseState> {
       );
       return;
     }
+    final int? batchCloseId = result.batchCloseId;
+    final DateTime? closedAt = result.closedAt;
+    if (batchCloseId == null || closedAt == null) {
+      emit(
+        BatchCloseCloseFailed(
+          summary: summary,
+          message: 'La respuesta del cierre no incluyó su fecha y hora.',
+        ),
+      );
+      return;
+    }
     emit(
       BatchCloseClosed(
-        batchCloseId: result.batchCloseId,
+        batchCloseId: batchCloseId,
+        closedAt: closedAt,
         operations: result.operations,
+        products: summary.catalog,
       ),
     );
   }
 
   void reset() {
+    _resetGeneration++;
     emit(const BatchCloseInitial());
   }
 }

@@ -5,6 +5,8 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 
 import '../../../core/config/api_config.dart';
+import '../../sales/data/product_catalog_store.dart';
+import '../../sales/data/sales_repository.dart';
 import '../../sales/domain/sale_model.dart';
 
 /// Resultado de la carga de operaciones para el resumen del lote.
@@ -32,6 +34,7 @@ class BatchCloseLoadResult {
 class BatchCloseSubmitResult {
   final List<OperationModel> operations;
   final int? batchCloseId;
+  final DateTime? closedAt;
   final bool sessionExpired;
   final bool connectionError;
 
@@ -42,6 +45,7 @@ class BatchCloseSubmitResult {
   const BatchCloseSubmitResult({
     this.operations = const <OperationModel>[],
     this.batchCloseId,
+    this.closedAt,
     this.sessionExpired = false,
     this.connectionError = false,
     this.rejected = false,
@@ -70,45 +74,14 @@ class BatchCloseRepository {
 
   final http.Client _httpClient;
   final String _baseUrl;
+  final ProductCatalogStore _productCatalogStore;
 
-  BatchCloseRepository({http.Client? httpClient, String? baseUrl})
-    : _httpClient = httpClient ?? http.Client(),
-      _baseUrl = baseUrl ?? ApiConfig.baseUrl;
-
-  Future<List<ProductInfo>> _loadCatalog(String token) async {
-    final response = await _httpClient
-        .get(
-          Uri.parse('$_baseUrl/products'),
-          headers: <String, String>{
-            HttpHeaders.contentTypeHeader: 'application/json',
-            HttpHeaders.authorizationHeader: 'Bearer $token',
-          },
-        )
-        .timeout(_timeout);
-    if (response.statusCode == 401) {
-      throw const _CatalogRejected(
-        BatchCloseLoadResult(
-          operations: <OperationModel>[],
-          sessionExpired: true,
-        ),
-      );
-    }
-    if (response.statusCode != 200) {
-      throw _CatalogRejected(
-        BatchCloseLoadResult(
-          operations: const <OperationModel>[],
-          connectionError: true,
-          errorMessage:
-              'No se pudo obtener el resumen del lote '
-              '(HTTP ${response.statusCode}).',
-        ),
-      );
-    }
-    final List<dynamic> items = jsonDecode(response.body) as List<dynamic>;
-    return items
-        .map((item) => ProductInfo.fromJson(item as Map<String, dynamic>))
-        .toList();
-  }
+  BatchCloseRepository({
+    required this._productCatalogStore,
+    http.Client? httpClient,
+    String? baseUrl,
+  }) : _httpClient = httpClient ?? http.Client(),
+       _baseUrl = baseUrl ?? ApiConfig.baseUrl;
 
   /// Carga las operaciones de la ventana del lote.
   ///
@@ -125,17 +98,18 @@ class BatchCloseRepository {
     bool isPartial = false;
 
     try {
-      final List<ProductInfo> products = await _loadCatalog(token);
+      final products = await _productCatalogStore.getOrLoad(token: token);
+      final Map<String, String> headers = <String, String>{
+        HttpHeaders.contentTypeHeader: 'application/json',
+        HttpHeaders.authorizationHeader: 'Bearer $token',
+      };
       for (int page = 0; page < maxPages; page++) {
         final response = await _httpClient
             .get(
               Uri.parse(
                 '$_baseUrl/transactions?limit=$pageSize&offset=$offset',
               ),
-              headers: <String, String>{
-                HttpHeaders.contentTypeHeader: 'application/json',
-                HttpHeaders.authorizationHeader: 'Bearer $token',
-              },
+              headers: headers,
             )
             .timeout(_timeout);
 
@@ -171,7 +145,7 @@ class BatchCloseRepository {
 
         // Si entró una venta entre dos páginas, el offset se corrió y la API
         // repite el último ítem de la página anterior: se descarta por Nº de
-        // operación para no contar la venta (ni sus kg) dos veces.
+        // operación para no contar la misma venta dos veces.
         collected.addAll(pageItems.where((item) => seenIds.add(item.id)));
         offset += pageItems.length;
 
@@ -189,8 +163,17 @@ class BatchCloseRepository {
         products: products,
         isPartial: isPartial,
       );
-    } on _CatalogRejected catch (rejected) {
-      return rejected.result;
+    } on SessionExpiredException {
+      return const BatchCloseLoadResult(
+        operations: <OperationModel>[],
+        sessionExpired: true,
+      );
+    } on DataLoadException catch (error) {
+      return BatchCloseLoadResult(
+        operations: const <OperationModel>[],
+        connectionError: true,
+        errorMessage: error.message,
+      );
     } on TimeoutException {
       return const BatchCloseLoadResult(
         operations: <OperationModel>[],
@@ -264,10 +247,22 @@ class BatchCloseRepository {
         );
       }
 
+      final int? batchCloseId = (body?['batch_close_id'] as num?)?.toInt();
+      final DateTime? closedAt = DateTime.tryParse(
+        body?['closed_at'] as String? ?? '',
+      )?.toLocal();
+      if (batchCloseId == null || closedAt == null) {
+        return const BatchCloseSubmitResult(
+          connectionError: true,
+          errorMessage: 'Respuesta inesperada del servidor. Reintente.',
+        );
+      }
+
       final List<dynamic> items =
           body?['items'] as List<dynamic>? ?? const <dynamic>[];
       return BatchCloseSubmitResult(
-        batchCloseId: (body?['batch_close_id'] as num?)?.toInt(),
+        batchCloseId: batchCloseId,
+        closedAt: closedAt,
         operations: items
             .map(
               (item) => OperationModel.fromJson(item as Map<String, dynamic>),
@@ -309,10 +304,4 @@ class BatchCloseRepository {
       return null;
     }
   }
-}
-
-class _CatalogRejected implements Exception {
-  final BatchCloseLoadResult result;
-
-  const _CatalogRejected(this.result);
 }

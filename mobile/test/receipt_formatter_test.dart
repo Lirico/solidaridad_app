@@ -5,6 +5,7 @@ import 'package:solidaridad_app/features/sales/domain/sale_model.dart';
 
 ReceiptDefaults _defaults() {
   return const ReceiptDefaults(
+    terminalId: '05000042',
     issuerName: 'Solidaridad',
     establishmentName: 'COMERCIO REAL',
     establishmentAddress: 'Alem 100, Tolhuin',
@@ -55,7 +56,7 @@ void main() {
       expect(text, isNot(contains('Hora:')));
       expect(text, contains(_defaults().establishmentName));
       expect(text, isNot(contains('Comercio:')));
-      expect(text, contains('Terminal: ${ReceiptFormatter.terminalId}'));
+      expect(text, contains('Terminal: ${defaults.terminalId}'));
       expect(text, contains('Importe:'));
       expect(text, contains('6063007*****7403'));
       expect(text, contains('No cobre nuevamente'));
@@ -149,6 +150,7 @@ void main() {
 
   test('sin lote ni cargo original esas líneas no se imprimen', () {
     final defaults = ReceiptDefaults(
+      terminalId: '05000042',
       issuerName: 'Solidaridad',
       establishmentName: 'COMERCIO REAL',
       establishmentAddress: 'Alem 100, Tolhuin',

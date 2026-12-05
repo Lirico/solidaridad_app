@@ -1,15 +1,12 @@
 import '../../sales/domain/sale_model.dart';
 
-/// Fila de "Ventas por Producto": cantidad vendida y su equivalente en kg.
+/// Fila de "Ventas por Producto" con la unidad publicada por `/products`.
 class BatchProductItem {
   final String productCode;
   final String label;
 
   /// Cantidad vendida: unidades (o m³ para `GRANEL`).
   final double quantity;
-
-  /// Equivalente en kg (para `GRANEL`, m³ 1:1 como en el mockup).
-  final double kg;
 
   /// Unidad de [quantity] para mensajes y detalle.
   final String unitLabel;
@@ -18,37 +15,20 @@ class BatchProductItem {
     required this.productCode,
     required this.label,
     required this.quantity,
-    required this.kg,
     required this.unitLabel,
   });
 
-  factory BatchProductItem.fromCatalog({
-    required String productCode,
-    required String label,
+  factory BatchProductItem.fromProduct({
+    required ProductInfo product,
     required double quantity,
-    required List<ProductInfo> catalog,
   }) {
-    ProductInfo? info;
-    for (final ProductInfo item in catalog) {
-      if (item.code == productCode) {
-        info = item;
-        break;
-      }
-    }
     return BatchProductItem(
-      productCode: productCode,
-      label: label,
+      productCode: product.code,
+      label: product.label,
       quantity: quantity,
-      kg: quantity * (info?.kgPerUnit ?? 1),
-      unitLabel: _unitLabel(info?.unit),
+      unitLabel: product.unit.labelFor(quantity),
     );
   }
-}
-
-String _unitLabel(ProductUnit? unit) {
-  if (unit == null) return 'unidades';
-  if (unit.singular == 'm3') return 'm³';
-  return unit.plural;
 }
 
 /// Resumen del lote actual: lo que la pantalla de Cierre de Lote muestra.
@@ -64,15 +44,11 @@ class BatchSummary {
   /// Cantidad de ventas aprobadas del lote.
   final int salesCount;
 
-  /// Suma de kg de todas las ventas aprobadas del lote.
-  ///
-  /// Es la única magnitud agregable hoy: `amount` en la API es **cantidad**
-  /// (`api/docs/payments-plan.md`), no importe, así que no hay un total en
-  /// pesos hasta que se resuelva la decisión D-3 de `docs/errores-ventas.md`.
-  final double totalKg;
-
   /// Ventas por producto, en orden de catálogo. Solo productos con ventas.
   final List<BatchProductItem> products;
+
+  /// Catálogo vigente usado para validar y ordenar el resumen y su ticket.
+  final List<ProductInfo> catalog;
 
   /// `true` si se alcanzó el tope de páginas y el resumen puede estar incompleto.
   final bool isPartial;
@@ -80,8 +56,8 @@ class BatchSummary {
   const BatchSummary({
     required this.batchNumber,
     required this.salesCount,
-    required this.totalKg,
     required this.products,
+    this.catalog = const <ProductInfo>[],
     this.isPartial = false,
   });
 
@@ -90,50 +66,166 @@ class BatchSummary {
   /// La API ya limita [operations] al lote administrativo actual.
   factory BatchSummary.fromOperations({
     required List<OperationModel> operations,
+    required List<ProductInfo> products,
     required String batchNumber,
-    required List<ProductInfo> catalog,
     bool isPartial = false,
   }) {
     final Map<String, BatchProductItem> byProduct =
         <String, BatchProductItem>{};
     int salesCount = 0;
+    final Map<String, ProductInfo> productsByCode = <String, ProductInfo>{
+      for (final product in products) product.code: product,
+    };
+    final Map<String, int> productOrder = <String, int>{
+      for (final entry in products.indexed) entry.$2.code: entry.$1,
+    };
 
     for (final OperationModel operation in operations) {
       if (operation.result != PaymentResult.approved) continue;
+      final ProductInfo? product = productsByCode[operation.productCode];
+      if (product == null) {
+        throw StateError(
+          'Producto ${operation.productCode} ausente de /products',
+        );
+      }
 
       salesCount++;
       final double quantity =
           (byProduct[operation.productCode]?.quantity ?? 0) + operation.amount;
-      byProduct[operation.productCode] = BatchProductItem.fromCatalog(
-        productCode: operation.productCode,
-        label: operation.productLabel,
+      byProduct[operation.productCode] = BatchProductItem.fromProduct(
+        product: product,
         quantity: quantity,
-        catalog: catalog,
       );
     }
 
-    final List<String> order = <String>[
-      for (final ProductInfo item in catalog) item.code,
-    ];
-    final List<BatchProductItem> products = byProduct.values.toList()
+    final List<BatchProductItem> summaryProducts = byProduct.values.toList()
       ..sort(
-        (a, b) => _orderIndex(
-          order,
-          a.productCode,
-        ).compareTo(_orderIndex(order, b.productCode)),
+        (a, b) => (productOrder[a.productCode] ?? products.length).compareTo(
+          productOrder[b.productCode] ?? products.length,
+        ),
       );
 
     return BatchSummary(
       batchNumber: batchNumber,
       salesCount: salesCount,
-      totalKg: products.fold<double>(0, (sum, item) => sum + item.kg),
-      products: products,
+      products: summaryProducts,
+      catalog: List<ProductInfo>.unmodifiable(products),
       isPartial: isPartial,
     );
   }
 }
 
-int _orderIndex(List<String> order, String productCode) {
-  final int index = order.indexOf(productCode);
-  return index < 0 ? order.length : index;
+/// Un producto del ticket de cierre: ventas y anulaciones de ese corte.
+class BatchCloseProductSlip {
+  final ProductInfo product;
+  final int salesCount;
+  final double salesQuantity;
+  final int voidCount;
+  final double voidQuantity;
+
+  const BatchCloseProductSlip({
+    required this.product,
+    required this.salesCount,
+    required this.salesQuantity,
+    required this.voidCount,
+    required this.voidQuantity,
+  });
+
+  String get code => product.code;
+
+  String get label => product.label;
+
+  int get totalCount => salesCount - voidCount;
+
+  double get totalQuantity => salesQuantity - voidQuantity;
+
+  String unitLabel(double quantity) => product.unit.labelFor(quantity);
+}
+
+/// Comprobante de un corte ya cerrado, agrupado por producto.
+///
+/// Las notas de crédito no existen en la API: esa línea queda en cero.
+/// Cada cantidad conserva la unidad publicada por `/products`; no suma
+/// magnitudes heterogéneas entre productos.
+class BatchCloseTicket {
+  final List<BatchCloseProductSlip> products;
+
+  const BatchCloseTicket({required this.products});
+
+  int get salesCount =>
+      products.fold<int>(0, (sum, item) => sum + item.salesCount);
+
+  int get voidCount =>
+      products.fold<int>(0, (sum, item) => sum + item.voidCount);
+
+  int get totalCount => salesCount - voidCount;
+
+  factory BatchCloseTicket.fromOperations({
+    required List<OperationModel> operations,
+    required List<ProductInfo> products,
+  }) {
+    final Map<String, _ProductTally> byProduct = <String, _ProductTally>{};
+    final productsByCode = <String, ProductInfo>{
+      for (final product in products) product.code: product,
+    };
+    final productOrder = <String, int>{
+      for (final entry in products.indexed) entry.$2.code: entry.$1,
+    };
+
+    for (final OperationModel operation in operations) {
+      final bool approved = operation.result == PaymentResult.approved;
+      final bool voided = operation.result == PaymentResult.voided;
+      if (!approved && !voided) continue;
+
+      final product = productsByCode[operation.productCode];
+      if (product == null) {
+        throw StateError(
+          'Producto ${operation.productCode} ausente de /products',
+        );
+      }
+      final _ProductTally tally = byProduct.putIfAbsent(
+        operation.productCode,
+        () => _ProductTally(product),
+      );
+      // La API representa una anulación actualizando la venta original a
+      // VOIDED, no agregando una segunda operación. Por eso una anulada forma
+      // parte de las ventas brutas y, además, resta en ANULACIONES.
+      tally.salesCount += 1;
+      tally.salesQuantity += operation.amount;
+      if (voided) {
+        tally.voidCount += 1;
+        tally.voidQuantity += operation.amount;
+      }
+    }
+
+    final List<BatchCloseProductSlip> ticketProducts =
+        byProduct.entries
+            .map(
+              (entry) => BatchCloseProductSlip(
+                product: entry.value.product,
+                salesCount: entry.value.salesCount,
+                salesQuantity: entry.value.salesQuantity,
+                voidCount: entry.value.voidCount,
+                voidQuantity: entry.value.voidQuantity,
+              ),
+            )
+            .toList()
+          ..sort(
+            (a, b) => (productOrder[a.code] ?? products.length).compareTo(
+              productOrder[b.code] ?? products.length,
+            ),
+          );
+
+    return BatchCloseTicket(products: ticketProducts);
+  }
+}
+
+class _ProductTally {
+  final ProductInfo product;
+  int salesCount = 0;
+  double salesQuantity = 0;
+  int voidCount = 0;
+  double voidQuantity = 0;
+
+  _ProductTally(this.product);
 }

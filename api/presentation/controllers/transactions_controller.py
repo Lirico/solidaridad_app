@@ -151,10 +151,7 @@ def list_transactions(
         limit=limit,
         offset=offset,
     )
-    items = [
-        _transaction_item(t)
-        for t in result.transactions
-    ]
+    items = [_transaction_item(transaction) for transaction in result.transactions]
     return TransactionListResponse(items=items, total=result.total)
 
 
@@ -348,10 +345,7 @@ def close_batch(
             content={"message": str(exc)},
         )
 
-    items = [
-        _transaction_item(t)
-        for t in result.transactions
-    ]
+    items = [_transaction_item(transaction) for transaction in result.transactions]
     return BatchCloseResponse(
         batch_close_id=result.batch_close.id,
         closed_at=result.batch_close.closed_at,

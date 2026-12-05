@@ -55,13 +55,11 @@ void main() {
             'code': 'GARRAFA_10',
             'label': 'Garrafa 10 kg',
             'unit': {'singular': 'unidad', 'plural': 'unidades'},
-            'kg_per_unit': 10,
           },
           {
             'code': 'GRANEL',
             'label': 'Granel',
             'unit': {'singular': 'm3', 'plural': 'm3'},
-            'kg_per_unit': 1,
           },
         ]),
       );
@@ -72,6 +70,23 @@ void main() {
       expect(products.first.unit.plural, 'unidades');
       expect(products.last.unit.singular, 'm3');
       expect(products.last.unit.plural, 'm3');
+    });
+
+    test('rechaza productos sin unidad completa', () {
+      stubGet(
+        () async => jsonListResponse([
+          {
+            'code': 'GARRAFA_10',
+            'label': 'Garrafa 10 kg',
+            'unit': {'singular': 'unidad'},
+          },
+        ]),
+      );
+
+      expect(
+        () => repository.fetchProducts(token: 'token'),
+        throwsA(isA<DataLoadException>()),
+      );
     });
 
     test('lanza DataLoadException ante HTTP 500', () {

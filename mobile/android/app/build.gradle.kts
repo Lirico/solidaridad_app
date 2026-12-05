@@ -52,6 +52,7 @@ flutter {
 dependencies {
     // PSDK-SDI 4.x (package com.verifone.sdi.payment_sdk). See libs/README.md.
     implementation(files("libs/PaymentSDK-4.1.0-sdi.aar"))
+    implementation(files("libs/vhq-agent-api-4.3.40.2.aar"))
 
     implementation("androidx.appcompat:appcompat:1.6.1")
     implementation("com.google.android.material:material:1.9.0")

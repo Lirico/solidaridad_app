@@ -72,7 +72,7 @@ class OperationModel {
     return OperationModel(
       id: json['transaction_number'] as String? ?? '',
       productCode: code,
-      productLabel: _productLabel(json),
+      productLabel: _productLabel(json['product_label'], code),
       amount: double.tryParse(json['amount'] as String? ?? '0') ?? 0.0,
       cardNumber: '•••• ${json['card_last4'] as String? ?? '0000'}',
       result: _resultForStatus(
@@ -96,10 +96,12 @@ class OperationModel {
     );
   }
 
-  static String _productLabel(Map<String, dynamic> json) {
-    final raw = json['product_label'];
-    if (raw is String && raw.trim().isNotEmpty) return raw.trim();
-    return json['product'] as String? ?? '';
+  static String _productLabel(Object? value, String code) {
+    if (value is String) {
+      final label = value.trim();
+      if (label.isNotEmpty) return label;
+    }
+    return code;
   }
 
   static SaleAuthorizationStatus _parseAuthorizationStatus(String status) {
@@ -296,47 +298,47 @@ class ProductUnit {
 
   bool get allowsDecimals => singular == 'm3';
 
-  static const unidades = ProductUnit(singular: 'unidad', plural: 'unidades');
-  static const metrosCubicos = ProductUnit(singular: 'm3', plural: 'm3');
-
-  static ProductUnit forProductCode(String code) {
-    return code == 'GRANEL' ? metrosCubicos : unidades;
-  }
+  String labelFor(double quantity) => quantity == 1 ? singular : plural;
 }
 
 class ProductInfo {
   final String code;
   final String label;
   final ProductUnit unit;
-  final double kgPerUnit;
 
   const ProductInfo({
     required this.code,
     required this.label,
-    required this.kgPerUnit,
-    this.unit = ProductUnit.unidades,
+    required this.unit,
   });
 
   factory ProductInfo.fromJson(Map<String, dynamic> json) {
     final code = json['code'] as String;
     final rawUnit = json['unit'];
-    final ProductUnit unit;
-    if (rawUnit is Map) {
-      unit = ProductUnit(
-        singular: rawUnit['singular'] as String? ?? 'unidad',
-        plural: rawUnit['plural'] as String? ?? 'unidades',
-      );
-    } else {
-      unit = ProductUnit.forProductCode(code);
+    final singular = rawUnit is Map ? rawUnit['singular'] : null;
+    final plural = rawUnit is Map ? rawUnit['plural'] : null;
+    if (singular is! String ||
+        singular.isEmpty ||
+        plural is! String ||
+        plural.isEmpty) {
+      throw const FormatException('Producto sin unidad completa');
     }
-    final rawKg = json['kg_per_unit'];
     return ProductInfo(
       code: code,
       label: json['label'] as String,
-      unit: unit,
-      kgPerUnit: rawKg is num ? rawKg.toDouble() : 1,
+      unit: ProductUnit(singular: singular, plural: plural),
     );
   }
+}
+
+/// Cantidad de un producto con etiqueta y unidad tomadas de `/products`.
+class ProductQuantity {
+  final ProductInfo product;
+  final double quantity;
+
+  const ProductQuantity({required this.product, required this.quantity});
+
+  String get unitLabel => product.unit.labelFor(quantity);
 }
 
 /// Valida la cantidad del formulario.

@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:mocktail/mocktail.dart';
 import 'package:solidaridad_app/features/batch_close/data/batch_close_repository.dart';
+import 'package:solidaridad_app/features/sales/data/product_catalog_store.dart';
+import 'package:solidaridad_app/features/sales/data/sales_repository.dart';
 import 'package:solidaridad_app/features/sales/domain/sale_model.dart';
 
 import 'helpers/mock_http_client.dart';
@@ -43,6 +45,26 @@ Map<String, dynamic> _page({
   required int total,
 }) => <String, dynamic>{'items': items, 'total': total};
 
+const List<ProductInfo> _products = <ProductInfo>[
+  ProductInfo(
+    code: 'GARRAFA_10',
+    label: 'Garrafa 10 kg',
+    unit: ProductUnit(singular: 'unidad', plural: 'unidades'),
+  ),
+  ProductInfo(
+    code: 'TUBO_45',
+    label: 'Tubo 45 kg',
+    unit: ProductUnit(singular: 'unidad', plural: 'unidades'),
+  ),
+  ProductInfo(
+    code: 'GARRAFA_30',
+    label: 'Garrafa 30 kg',
+    unit: ProductUnit(singular: 'unidad', plural: 'unidades'),
+  ),
+];
+
+class MockProductCatalogStore extends Mock implements ProductCatalogStore {}
+
 /// Stubea `GET /transactions` respondiendo según el `offset` pedido.
 void _stubGet(
   MockHttpClient client,
@@ -52,22 +74,13 @@ void _stubGet(
     invocation,
   ) async {
     final Uri uri = invocation.positionalArguments.first as Uri;
-    if (uri.path.endsWith('/products')) {
-      return jsonListResponse(const <Map<String, dynamic>>[
-        <String, dynamic>{
-          'code': 'GARRAFA_10',
-          'label': 'Garrafa 10 kg',
-          'unit': <String, String>{'singular': 'unidad', 'plural': 'unidades'},
-          'kg_per_unit': 10,
-        },
-      ]);
-    }
     return responder(int.parse(uri.queryParameters['offset'] ?? '0'));
   });
 }
 
 void main() {
   late MockHttpClient client;
+  late MockProductCatalogStore productCatalogStore;
   late BatchCloseRepository repository;
 
   setUpAll(() {
@@ -76,7 +89,15 @@ void main() {
 
   setUp(() {
     client = MockHttpClient();
-    repository = BatchCloseRepository(httpClient: client, baseUrl: _baseUrl);
+    productCatalogStore = MockProductCatalogStore();
+    when(
+      () => productCatalogStore.getOrLoad(token: any(named: 'token')),
+    ).thenAnswer((_) async => _products);
+    repository = BatchCloseRepository(
+      productCatalogStore: productCatalogStore,
+      httpClient: client,
+      baseUrl: _baseUrl,
+    );
   });
 
   test('devuelve las operaciones y corta con una sola página', () async {
@@ -104,6 +125,7 @@ void main() {
     expect(result.operations.first.productCode, 'GARRAFA_10');
     expect(result.operations.first.result, PaymentResult.approved);
     expect(result.operations.first.amount, 15);
+    verify(() => productCatalogStore.getOrLoad(token: 'tok')).called(1);
     verify(
       () => client.get(
         Uri.parse('$_baseUrl/transactions?limit=100&offset=0'),
@@ -125,6 +147,36 @@ void main() {
     expect(result.sessionExpired, isTrue);
     expect(result.connectionError, isFalse);
     expect(result.operations, isEmpty);
+  });
+
+  test(
+    'un 401 del catálogo marca la sesión como expirada sin pedir ventas',
+    () async {
+      when(
+        () => productCatalogStore.getOrLoad(token: 'tok'),
+      ).thenThrow(const SessionExpiredException());
+
+      final result = await repository.loadOperations(token: 'tok');
+
+      expect(result.sessionExpired, isTrue);
+      expect(result.connectionError, isFalse);
+      expect(result.operations, isEmpty);
+      verifyNever(() => client.get(any(), headers: any(named: 'headers')));
+    },
+  );
+
+  test('un error del catálogo se propaga sin pedir ventas', () async {
+    when(
+      () => productCatalogStore.getOrLoad(token: 'tok'),
+    ).thenThrow(const DataLoadException('Catálogo temporalmente inaccesible.'));
+
+    final result = await repository.loadOperations(token: 'tok');
+
+    expect(result.sessionExpired, isFalse);
+    expect(result.connectionError, isTrue);
+    expect(result.errorMessage, 'Catálogo temporalmente inaccesible.');
+    expect(result.operations, isEmpty);
+    verifyNever(() => client.get(any(), headers: any(named: 'headers')));
   });
 
   test(
@@ -201,7 +253,7 @@ void main() {
     // La fecha no corta el resumen: el servidor ya delimitó el lote.
     expect(result.operations.length, 200);
     expect(result.isPartial, isFalse);
-    verify(() => client.get(any(), headers: any(named: 'headers'))).called(3);
+    verify(() => client.get(any(), headers: any(named: 'headers'))).called(2);
   });
 
   test(
@@ -235,7 +287,7 @@ void main() {
         101,
         reason: 'no debe haber ventas contadas dos veces',
       );
-      verify(() => client.get(any(), headers: any(named: 'headers'))).called(3);
+      verify(() => client.get(any(), headers: any(named: 'headers'))).called(2);
     },
   );
 
@@ -256,7 +308,7 @@ void main() {
 
     expect(result.operations.length, 1000);
     expect(result.isPartial, isTrue);
-    verify(() => client.get(any(), headers: any(named: 'headers'))).called(11);
+    verify(() => client.get(any(), headers: any(named: 'headers'))).called(10);
   });
 
   test('una lista vacía no genera más pedidos', () async {
@@ -268,14 +320,15 @@ void main() {
 
     expect(result.operations, isEmpty);
     expect(result.isPartial, isFalse);
-    verify(() => client.get(any(), headers: any(named: 'headers'))).called(2);
+    verify(() => client.get(any(), headers: any(named: 'headers'))).called(1);
   });
 
   test('cierra el lote y conserva sus operaciones para imprimirlo', () async {
+    final DateTime closedAt = DateTime.utc(2026, 11, 12, 21, 15, 30);
     when(() => client.post(any(), headers: any(named: 'headers'))).thenAnswer(
       (_) async => jsonMapResponse(<String, dynamic>{
         'batch_close_id': 42,
-        'closed_at': _today.toIso8601String(),
+        'closed_at': closedAt.toIso8601String(),
         'items': [_item(amount: 3)],
         'total': 1,
       }, statusCode: 201),
@@ -288,6 +341,7 @@ void main() {
 
     expect(result.connectionError, isFalse);
     expect(result.batchCloseId, 42);
+    expect(result.closedAt, closedAt.toLocal());
     expect(result.operations.single.amount, 3);
     verify(
       () => client.post(
@@ -295,6 +349,29 @@ void main() {
         headers: any(named: 'headers'),
       ),
     ).called(1);
+  });
+
+  test('rechaza un cierre exitoso sin closed_at válido', () async {
+    when(() => client.post(any(), headers: any(named: 'headers'))).thenAnswer(
+      (_) async => jsonMapResponse(<String, dynamic>{
+        'batch_close_id': 42,
+        'closed_at': 'fecha-inválida',
+        'items': [_item()],
+        'total': 1,
+      }, statusCode: 201),
+    );
+
+    final BatchCloseSubmitResult result = await repository.closeCurrentBatch(
+      token: 'tok',
+      idempotencyKey: 'close-1',
+    );
+
+    expect(result.connectionError, isTrue);
+    expect(result.closedAt, isNull);
+    expect(
+      result.errorMessage,
+      'Respuesta inesperada del servidor. Reintente.',
+    );
   });
 
   test(

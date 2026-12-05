@@ -280,7 +280,7 @@ Principios:
 | `JWT_SECRET` | Firma HS256 (secreto fuerte, no commitear) | valor largo solo para local |
 | `JWT_ALGORITHM` | Default `HS256` | `HS256` |
 | `JWT_EXPIRE_DAYS` | Vida del access token | `90` |
-| `APP_ENV` | Obligatorio: `local`, `dev`, `test`, `staging`, `prod` o `production` | `local` |
+| `APP_ENV` | Obligatorio: `local` o `production` | `local` |
 | `POSTGRES_USER` | Usuario del container Compose | `solidaridad` |
 | `POSTGRES_PASSWORD` | Password del container Compose; sin default | `solidaridad` |
 | `POSTGRES_DB` | Nombre de DB del container | `solidaridad` |

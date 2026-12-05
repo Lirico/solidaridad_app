@@ -72,7 +72,7 @@ class OperationModel {
     return OperationModel(
       id: json['transaction_number'] as String? ?? '',
       productCode: code,
-      productLabel: _labelForProductCode(code),
+      productLabel: _productLabel(json['product_label'], code),
       amount: double.tryParse(json['amount'] as String? ?? '0') ?? 0.0,
       cardNumber: '•••• ${json['card_last4'] as String? ?? '0000'}',
       result: _resultForStatus(
@@ -96,21 +96,12 @@ class OperationModel {
     );
   }
 
-  static String _labelForProductCode(String code) {
-    switch (code) {
-      case 'GARRAFA_10':
-        return 'Garrafa 10 kg';
-      case 'GARRAFA_15':
-        return 'Garrafa 15 kg';
-      case 'GARRAFA_30':
-        return 'Garrafa 30 kg';
-      case 'TUBO_45':
-        return 'Tubo 45 kg';
-      case 'GRANEL':
-        return 'Granel';
-      default:
-        return code;
+  static String _productLabel(Object? value, String code) {
+    if (value is String) {
+      final label = value.trim();
+      if (label.isNotEmpty) return label;
     }
+    return code;
   }
 
   static SaleAuthorizationStatus _parseAuthorizationStatus(String status) {

@@ -96,6 +96,10 @@ def processor_code(product: Product) -> str:
     return _BY_PRODUCT[product].processor_code.value
 
 
+def product_label(product: Product) -> str:
+    return _BY_PRODUCT[product].label
+
+
 def requires_integer_quantity(product: Product) -> bool:
     """Garrafas y tubos se venden por unidad; el granel (m³) admite decimales."""
     return _BY_PRODUCT[product].unit.singular != "m3"

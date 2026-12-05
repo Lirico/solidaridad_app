@@ -103,7 +103,10 @@ impresión de ticket.
   rechazada no imprime; un fallo de la térmica permite reintentar sin cambiar
   la fecha ni los datos del comprobante.
 - Comprobante en pantalla (respaldo / reimpresión visual).
-- Listado básico de transacciones y detalle/comprobante.
+- Listado básico de transacciones y detalle/comprobante. Los ítems del listado y
+  de la respuesta del cierre incluyen `product_label` con la etiqueta del
+  catálogo. El historial muestra esa etiqueta y usa el código cuando una
+  respuesta anterior no la incluye.
 - Manejo básico de carga, errores y reintentos (incluida idempotencia).
 - Build Android instalable en el modelo de terminal acordado.
 
@@ -280,6 +283,9 @@ App Flutter (Verifone)
 - Debug y profile conservan HTTP únicamente para laboratorio. El manifest de
   release prohíbe cleartext mediante Android Network Security Configuration;
   los manifests de debug/profile lo habilitan de forma explícita.
+- La tarjeta simulada de banda está disponible en debug y profile mediante
+  `USE_MSR_MOCK`. El APK de release excluye la tarjeta y la lectura devuelve
+  un error si se activa ese flag.
 - Conectividad segura cloud → on-prem (p. ej. salida con IP fija autorizada).
 
 ---

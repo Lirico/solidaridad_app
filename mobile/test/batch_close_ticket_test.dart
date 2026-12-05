@@ -127,6 +127,7 @@ void main() {
 
   test('el html usa unidades por producto y sólo conteos globales', () {
     const defaults = ReceiptDefaults(
+      terminalId: '05000042',
       issuerName: 'Solidaridad',
       establishmentName: 'Distribuidora Ejemplo',
       establishmentAddress: 'Av. San Martín 1200, Río Grande',
@@ -157,7 +158,7 @@ void main() {
     expect(html, contains('class="r">18:00:00'));
     expect(html, contains('Solidaridad<br/><span>CIERRE DE LOTE</span>'));
     expect(html, contains('class="c b merchant">Distribuidora Ejemplo'));
-    expect(html, contains('Terminal: ${ReceiptFormatter.terminalId}'));
+    expect(html, contains('Terminal: ${defaults.terminalId}'));
     expect(html, contains('Comercio: 012502'));
     expect(html, contains('Lote: 41'));
     expect(html, contains('class="band">GRANEL BACKEND'));

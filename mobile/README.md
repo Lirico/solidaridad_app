@@ -300,20 +300,39 @@ flutter run
 ```bash
 cd mobile
 
-# Android APK Release. API_BASE_URL es obligatorio y debe ser HTTPS.
+# APK para Verifone con terminal provisionada en VHQ. API_BASE_URL debe ser HTTPS.
 flutter build apk --release \
+  --dart-define=API_BASE_URL=https://api.solidaridad-prod.aws.com/v1
+
+# iOS (fuera del target principal, requiere URL HTTPS e ID explícito en release)
+flutter build ios --release \
   --dart-define=API_BASE_URL=https://api.solidaridad-prod.aws.com/v1 \
   --dart-define=INSTALLATION_ID=TERM01A
-
-# iOS (no es target primario; también exige una API HTTPS en release)
-flutter build ios --release \
-  --dart-define=API_BASE_URL=https://api.solidaridad-prod.aws.com/v1
 
 # Web debug (solo testing local)
 flutter build web
 ```
 
 ---
+
+### ID de terminal en Verifone
+
+En VHQ, asigná al paquete `com.example.solidaridad_app` el parámetro de texto
+`terminal_id` dentro del contenedor de instancia única `terminal_settings`.
+Usá el ID de la terminal en el procesador (hasta 8 caracteres, con los ceros
+iniciales). Después de que el agente sincronice el parámetro, la app lo lee al
+arrancar, al volver al primer plano y cada 15 minutos. El último ID válido de
+VHQ se guarda en el almacenamiento seguro del dispositivo. El login y los
+comprobantes usan la instalación activa. Si llega otro ID, la app espera a que
+el operador salga de la captura, el resultado o el cierre de lote en curso,
+aplica el cambio y pide volver a iniciar sesión.
+
+Si la lectura falla o el parámetro queda vacío o es inválido, se conserva el
+último ID válido de VHQ, incluso tras reiniciar. En un equipo sin un ID de VHQ
+guardado, `INSTALLATION_ID` es la alternativa si VHQ no entrega un valor. En
+debug/profile, `05000001` es el último recurso para el laboratorio. Si el equipo
+queda en la pantalla de configuración, la próxima lectura válida de VHQ lo
+habilita automáticamente.
 
 ## ⚙️ Build Arguments
 
@@ -322,7 +341,7 @@ La app acepta overrides en tiempo de compilación vía `--dart-define`.
 | Variable | Default | Descripción |
 |----------|---------|-------------|
 | `API_BASE_URL` | Debug/profile: auto-detectado. Release: ninguno. | URL base de la API. En release es obligatoria, debe ser HTTPS, tener host y no incluir credenciales, query ni fragmento. |
-| `INSTALLATION_ID` | `05000001` | ID de terminal (hasta 8 caracteres). El default corresponde al terminal de demo. |
+| `INSTALLATION_ID` | Debug/profile: `05000001`. Release: ninguno. | Alternativa a VHQ (hasta 8 caracteres). |
 
 ```bash
 # Ejemplo: apuntar a servidor en red local
@@ -331,7 +350,7 @@ flutter run --dart-define=API_BASE_URL=http://192.168.1.42:8000/v1
 # Ejemplo con installation_id custom
 flutter run --dart-define=INSTALLATION_ID=TERM01A
 
-# Build de producción con ambos
+# Build de release para una terminal sin configuración en VHQ
 flutter build apk --release \
   --dart-define=API_BASE_URL=https://api.solidaridad-prod.aws.com/v1 \
   --dart-define=INSTALLATION_ID=TERM01A

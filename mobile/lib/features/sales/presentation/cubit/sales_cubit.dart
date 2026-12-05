@@ -16,6 +16,7 @@ class SalesCubit extends Cubit<SalesState> {
   final DateTime Function() _now;
   final Duration pollingTimeout;
   bool _polling = false;
+  int _resetGeneration = 0;
 
   SalesCubit({
     required this.salesRepository,
@@ -26,11 +27,15 @@ class SalesCubit extends Cubit<SalesState> {
        _now = now ?? DateTime.now,
        super(const SalesLoading());
 
+  bool _isCurrent(int generation) =>
+      !isClosed && generation == _resetGeneration;
+
   Future<void> loadHistory({
     required String token,
     int limit = 20,
     int offset = 0,
   }) async {
+    final generation = _resetGeneration;
     emit(const SalesLoading());
     try {
       final items = await salesRepository.fetchHistory(
@@ -38,12 +43,15 @@ class SalesCubit extends Cubit<SalesState> {
         limit: limit,
         offset: offset,
       );
-      emit(SalesInitialWithHistory(history: items));
+      if (_isCurrent(generation)) emit(SalesInitialWithHistory(history: items));
     } on SessionExpiredException {
-      emit(const SalesSessionExpired());
+      if (_isCurrent(generation)) emit(const SalesSessionExpired());
     } on DataLoadException catch (error) {
-      emit(SalesHistoryLoadFailed(message: error.message));
+      if (_isCurrent(generation)) {
+        emit(SalesHistoryLoadFailed(message: error.message));
+      }
     } catch (_) {
+      if (!_isCurrent(generation)) return;
       emit(
         const SalesHistoryLoadFailed(
           message: 'Ocurrió un error inesperado. Reintente.',
@@ -119,6 +127,7 @@ class SalesCubit extends Cubit<SalesState> {
     if (state is SalesProcessing || state is SalesAwaitingAuthorization) {
       return;
     }
+    final generation = _resetGeneration;
     final currentProductCode = state.productCode;
     final currentProductLabel = state.productLabel;
     final currentAmount = state.amount;
@@ -155,8 +164,10 @@ class SalesCubit extends Cubit<SalesState> {
     }
 
     var response = await register();
-    if (response.connectionError && !isClosed) {
+    if (!_isCurrent(generation)) return;
+    if (response.connectionError) {
       response = await register();
+      if (!_isCurrent(generation)) return;
     }
 
     if (response.sessionExpired) {
@@ -233,11 +244,12 @@ class SalesCubit extends Cubit<SalesState> {
   /// not change a pending authorization into a decline and never trigger POST.
   Future<void> pollPendingSale({required String token}) async {
     if (_polling || state is! SalesAwaitingAuthorization) return;
+    final generation = _resetGeneration;
     _polling = true;
     final startedAt = _now();
 
     try {
-      while (!isClosed) {
+      while (_isCurrent(generation)) {
         final current = state;
         if (current is! SalesAwaitingAuthorization) return;
         if (current.pendingReason == PendingSaleReason.underReview ||
@@ -250,7 +262,7 @@ class SalesCubit extends Cubit<SalesState> {
         }
 
         await _wait(Duration(seconds: current.pollAfterSeconds!));
-        if (isClosed) return;
+        if (!_isCurrent(generation)) return;
 
         SaleResponse response;
         try {
@@ -259,7 +271,7 @@ class SalesCubit extends Cubit<SalesState> {
             transactionNumber: current.operationNumber,
           );
         } on SessionExpiredException {
-          emit(const SalesSessionExpired());
+          if (_isCurrent(generation)) emit(const SalesSessionExpired());
           return;
         } on DataLoadException {
           // Conservamos la operación pendiente y volvemos a consultar en el
@@ -267,6 +279,7 @@ class SalesCubit extends Cubit<SalesState> {
           continue;
         }
 
+        if (!_isCurrent(generation)) return;
         if (response.isPending) {
           _emitPendingResponse(
             response: response,
@@ -296,7 +309,7 @@ class SalesCubit extends Cubit<SalesState> {
         return;
       }
     } finally {
-      _polling = false;
+      if (_isCurrent(generation)) _polling = false;
     }
   }
 
@@ -467,6 +480,8 @@ class SalesCubit extends Cubit<SalesState> {
   }
 
   void resetSale() {
+    _resetGeneration++;
+    _polling = false;
     emit(SalesInitial());
   }
 
@@ -495,6 +510,7 @@ class SalesCubit extends Cubit<SalesState> {
     required String cardNumber,
     String? expirationDate,
   }) async {
+    final generation = _resetGeneration;
     VoidResult result;
     try {
       result = await salesRepository.voidTransaction(
@@ -504,10 +520,11 @@ class SalesCubit extends Cubit<SalesState> {
         expirationDate: expirationDate,
       );
     } on SessionExpiredException {
-      emit(const SalesSessionExpired());
+      if (_isCurrent(generation)) emit(const SalesSessionExpired());
       return const VoidResult.sessionExpiredResult();
     }
 
+    if (!_isCurrent(generation)) return result;
     if (result.sessionExpired) {
       emit(const SalesSessionExpired());
       return result;

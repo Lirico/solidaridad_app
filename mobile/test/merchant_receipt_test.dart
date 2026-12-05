@@ -155,6 +155,7 @@ void main() {
     registerFallbackValue(_operation());
     registerFallbackValue(
       ReceiptDefaults.forSale(
+        terminalId: '05000042',
         merchantCode: '014114',
         merchantName: 'COMERCIO REAL',
         merchantAddress: 'Alem 100',
@@ -196,6 +197,7 @@ void main() {
     final repository = AuthRepository(
       httpClient: client,
       baseUrl: 'http://localhost',
+      installationId: '05000042',
     );
     final response = await repository.login(
       usernameOrEmail: 'ana@comercio.test',
@@ -203,6 +205,16 @@ void main() {
     );
 
     expect(response.isSuccess, isTrue);
+    final requestBody =
+        verify(
+              () => client.post(
+                Uri.parse('http://localhost/auth/login'),
+                headers: any(named: 'headers'),
+                body: captureAny(named: 'body'),
+              ),
+            ).captured.single
+            as String;
+    expect(jsonDecode(requestBody)['installation_id'], '05000042');
     expect(response.merchant?.code, '014114');
     expect(response.merchant?.name, 'COMERCIO REAL');
     expect(response.merchant?.city, 'Tolhuin');

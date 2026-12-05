@@ -23,18 +23,18 @@ class BalanceCubit extends Cubit<BalanceState> {
 
   Future<void> checkBalance({required String token}) async {
     final current = state;
-    emit(
-      BalanceChecking(
-        cardNumber: current.cardNumber,
-        expirationDate: current.expirationDate,
-      ),
+    final checking = BalanceChecking(
+      cardNumber: current.cardNumber,
+      expirationDate: current.expirationDate,
     );
+    emit(checking);
 
     final result = await repository.checkBalance(
       token: token,
       cardNumber: current.cardNumber,
       expirationDate: current.expirationDate,
     );
+    if (isClosed || !identical(state, checking)) return;
 
     if (result.sessionExpired) {
       emit(const BalanceSessionExpired());

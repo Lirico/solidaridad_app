@@ -10,17 +10,20 @@ class BatchCloseCubit extends Cubit<BatchCloseState> {
   static const String currentBatchNumber = 'ACTUAL';
 
   final BatchCloseRepository repository;
+  int _resetGeneration = 0;
 
   BatchCloseCubit({required this.repository})
     : super(const BatchCloseInitial());
 
   /// Carga las ventas del lote actual y arma el resumen.
   Future<void> loadCurrentBatch({required String token}) async {
+    final generation = _resetGeneration;
     emit(const BatchCloseLoading());
 
     final BatchCloseLoadResult result = await repository.loadOperations(
       token: token,
     );
+    if (isClosed || generation != _resetGeneration) return;
 
     if (result.sessionExpired) {
       emit(const BatchCloseSessionExpired());
@@ -73,11 +76,13 @@ class BatchCloseCubit extends Cubit<BatchCloseState> {
     };
     if (summary == null) return;
 
-    emit(BatchCloseClosing(summary: summary));
+    final closing = BatchCloseClosing(summary: summary);
+    emit(closing);
     final BatchCloseSubmitResult result = await repository.closeCurrentBatch(
       token: token,
       idempotencyKey: idempotencyKey,
     );
+    if (isClosed || !identical(state, closing)) return;
     if (result.sessionExpired) {
       emit(const BatchCloseSessionExpired());
       return;
@@ -113,6 +118,7 @@ class BatchCloseCubit extends Cubit<BatchCloseState> {
   }
 
   void reset() {
+    _resetGeneration++;
     emit(const BatchCloseInitial());
   }
 }

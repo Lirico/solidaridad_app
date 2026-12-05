@@ -64,8 +64,14 @@ impresión de ticket.
 - La API envía el código de comercio asociado a la cuenta al gateway para
   ventas y consultas de saldo. El gateway lo transmite en ISO DE42; las
   anulaciones y reversos consultan el comercio asociado a la cuenta de la venta.
-- Identificador de terminal (`installation_id` / terminal id, 8 caracteres)
-  configurado en el dispositivo; el operador no lo inventa por operación.
+- Identificador de terminal (`installation_id`, hasta 8 caracteres) obtenido de
+  `terminal_settings.terminal_id` de VHQ en Verifone al arrancar, al volver al
+  primer plano y cada 15 minutos. La app guarda el último ID válido de VHQ en
+  almacenamiento seguro y lo conserva ante fallos o valores inválidos. Si
+  cambia el ID, la app espera a que el operador salga del flujo de operación
+  actual y pide volver a iniciar sesión. El ID activo se usa en el login y en
+  los comprobantes. `INSTALLATION_ID` es la alternativa para instalaciones sin
+  un ID de VHQ. El valor demo se reserva para debug/profile.
 - Pantalla inicial simple orientada a la venta.
 - Flujo de venta de gas:
   - selección de producto/especie (catálogo de gas);
@@ -282,7 +288,7 @@ App Flutter (Verifone)
 
 | Tema | Definición |
 |------|------------|
-| `installation_id` | Es el terminal id configurado en la terminal (hasta 8 caracteres). No lo define el cliente por cada venta. |
+| `installation_id` | Es el ID de terminal del procesador (hasta 8 caracteres), provisionado en VHQ para Android y almacenado localmente. Un cambio de ID exige iniciar una nueva sesión. |
 | Alta de terminal | La valida el procesador en la autorización. |
 | Captura principal | Lectura de banda en Verifone. |
 | Captura fallback | Ingreso manual. |

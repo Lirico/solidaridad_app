@@ -18,11 +18,6 @@ enum ReceiptCopy { single, merchant, customer }
 class ReceiptFormatter {
   ReceiptFormatter._();
 
-  static const String terminalId = String.fromEnvironment(
-    'INSTALLATION_ID',
-    defaultValue: '05000001',
-  );
-
   static String _two(int n) => n.toString().padLeft(2, '0');
 
   static String _formatDate(DateTime d) =>
@@ -81,7 +76,7 @@ class ReceiptFormatter {
       buf.writeln('Lote: ${defaults.batchNumber}');
     }
     buf
-      ..writeln('Terminal: $terminalId')
+      ..writeln('Terminal: ${defaults.terminalId}')
       ..writeln('Tarjeta: ${maskPan(op.cardNumber)}')
       ..writeln('Autorización: ${defaults.authorizationCode}')
       ..writeln('Op: ${op.id}')
@@ -130,7 +125,7 @@ class ReceiptFormatter {
       _line('Cupón', defaults.couponNumber),
       if (defaults.batchNumber.trim().isNotEmpty)
         _line('Lote', defaults.batchNumber),
-      _line('Terminal', terminalId),
+      _line('Terminal', defaults.terminalId),
       _line('Tarjeta', maskPan(op.cardNumber)),
       _line('Autorización', defaults.authorizationCode),
       _line('Op', op.id),
@@ -204,7 +199,7 @@ class ReceiptFormatter {
     required List<ProductQuantity> balances,
   }) {
     final lines = <String>[
-      _line('Terminal', terminalId),
+      _line('Terminal', defaults.terminalId),
       _line('Comercio', defaults.establishmentCode),
       _line('Lote', defaults.batchNumber),
       _line('Tarjeta', maskPan(cardNumber)),
@@ -258,7 +253,7 @@ class ReceiptFormatter {
       defaults.establishmentName,
       defaults.establishmentAddress,
       defaults.establishmentCuit,
-      'Terminal: $terminalId',
+      'Terminal: ${defaults.terminalId}',
       'Comercio: ${defaults.establishmentCode}',
       'Lote: ${defaults.batchNumber}',
       'Tarjeta: ${maskPan(cardNumber)}',
@@ -391,7 +386,7 @@ $body</body>
   <div class="c">${_esc(defaults.establishmentAddress)}</div>
   <div class="c">${_esc(defaults.establishmentCuit)}</div>
   <div class="detail">
-    ${_line('Terminal', terminalId)}
+    ${_line('Terminal', defaults.terminalId)}
     ${_line('Comercio', defaults.establishmentCode)}
     ${_line('Lote', batchNumber)}
   </div>

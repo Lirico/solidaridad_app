@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:solidaridad_app/features/sales/data/sales_repository.dart';
@@ -79,6 +81,25 @@ void main() {
     await cubit.loadHistory(token: 'token');
 
     expect(cubit.state, isA<SalesSessionExpired>());
+  });
+
+  test('ignora un resultado de historial tras resetear la terminal', () async {
+    final pending = Completer<List<OperationModel>>();
+    when(
+      () => repository.fetchHistory(
+        token: 'terminal-anterior',
+        limit: 20,
+        offset: 0,
+      ),
+    ).thenAnswer((_) => pending.future);
+
+    final reading = cubit.loadHistory(token: 'terminal-anterior');
+    cubit.resetSale();
+    pending.completeError(const SessionExpiredException());
+    await reading;
+
+    expect(cubit.state, isA<SalesInitial>());
+    expect(cubit.state.history, isEmpty);
   });
 
   test(

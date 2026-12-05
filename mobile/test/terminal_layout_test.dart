@@ -260,6 +260,7 @@ void main() {
                 padding: const EdgeInsets.all(20),
                 child: SaleDetailTicket(
                   defaults: const ReceiptDefaults(
+                    terminalId: '05000042',
                     issuerName: 'Solidaridad',
                     establishmentName: 'COMERCIO REAL',
                     establishmentAddress: 'Alem 100, Tolhuin',

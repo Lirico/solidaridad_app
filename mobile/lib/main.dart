@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:provider/provider.dart';
 
 import 'core/config/api_config.dart';
+import 'core/config/terminal_store.dart';
 import 'core/theme/app_theme.dart';
 import 'core/constants/app_routes.dart';
 import 'features/sales/data/product_catalog_store.dart';
@@ -40,51 +43,71 @@ import 'features/history/presentation/screens/void_result_screen.dart';
 import 'core/widgets/loading_screen.dart';
 import 'core/widgets/splash_screen.dart';
 
-void main() {
+Future<void> main() {
   WidgetsFlutterBinding.ensureInitialized();
-  startApp(ApiConfig.resolution);
+  return startApp(ApiConfig.resolution);
 }
 
-void startApp(ApiConfigResolution config) {
+Future<void> startApp(ApiConfigResolution config) async {
   final configError = config.error;
   if (configError != null) {
     runApp(MisconfiguredApp(message: configError));
     return;
   }
 
+  final terminalStore = TerminalStore();
+  await terminalStore.initialize();
+  runApp(
+    ChangeNotifierProvider(
+      create: (_) => terminalStore..startMonitoring(),
+      child: const _TerminalConfiguredApp(),
+    ),
+  );
+}
+
+class _TerminalConfiguredApp extends StatelessWidget {
+  const _TerminalConfiguredApp();
+
+  @override
+  Widget build(BuildContext context) {
+    final error = context.select((TerminalStore store) => store.error);
+    if (error != null) return MisconfiguredApp(message: error);
+    return _buildConfiguredApp(context.read<TerminalStore>());
+  }
+}
+
+Widget _buildConfiguredApp(TerminalStore terminalStore) {
   final salesRepository = SalesRepository();
   final productCatalogStore = ProductCatalogStore(repository: salesRepository);
   final balanceRepository = BalanceRepository();
   final batchCloseRepository = BatchCloseRepository(
     productCatalogStore: productCatalogStore,
   );
-  final authRepository = AuthRepository();
+  final authRepository = AuthRepository(terminalStore: terminalStore);
 
-  runApp(
-    ChangeNotifierProvider<ProductCatalogStore>.value(
-      value: productCatalogStore,
-      child: MultiBlocProvider(
-        providers: [
-          BlocProvider<SalesCubit>(
-            create: (context) => SalesCubit(salesRepository: salesRepository),
+  return ChangeNotifierProvider<ProductCatalogStore>.value(
+    value: productCatalogStore,
+    child: MultiBlocProvider(
+      providers: [
+        BlocProvider<SalesCubit>(
+          create: (context) => SalesCubit(salesRepository: salesRepository),
+        ),
+        BlocProvider<BalanceCubit>(
+          create: (context) => BalanceCubit(repository: balanceRepository),
+        ),
+        BlocProvider<BatchCloseCubit>(
+          create: (context) =>
+              BatchCloseCubit(repository: batchCloseRepository),
+        ),
+        BlocProvider<AuthCubit>(
+          create: (context) => AuthCubit(
+            authRepository: authRepository,
+            productCatalogStore: productCatalogStore,
+            sessionStore: SecureSessionStore(),
           ),
-          BlocProvider<BalanceCubit>(
-            create: (context) => BalanceCubit(repository: balanceRepository),
-          ),
-          BlocProvider<BatchCloseCubit>(
-            create: (context) =>
-                BatchCloseCubit(repository: batchCloseRepository),
-          ),
-          BlocProvider<AuthCubit>(
-            create: (context) => AuthCubit(
-              authRepository: authRepository,
-              productCatalogStore: productCatalogStore,
-              sessionStore: SecureSessionStore(),
-            ),
-          ),
-        ],
-        child: const MyApp(),
-      ),
+        ),
+      ],
+      child: MyApp(terminalStore: terminalStore),
     ),
   );
 }
@@ -120,19 +143,71 @@ class MisconfiguredApp extends StatelessWidget {
 
 final _navigatorKey = GlobalKey<NavigatorState>();
 
+enum _TerminalOperation { sale, balance, voidSale, batchClose }
+
+class _TerminalUpdateObserver extends NavigatorObserver {
+  _TerminalUpdateObserver(this._terminalStore);
+
+  static const _operationRoutes = {
+    AppRoutes.saleManualCard: _TerminalOperation.sale,
+    AppRoutes.saleWaitingForCard: _TerminalOperation.sale,
+    AppRoutes.saleProcessing: _TerminalOperation.sale,
+    AppRoutes.saleStatus: _TerminalOperation.sale,
+    AppRoutes.balanceManualCard: _TerminalOperation.balance,
+    AppRoutes.balanceWaitingForCard: _TerminalOperation.balance,
+    AppRoutes.balanceReview: _TerminalOperation.balance,
+    AppRoutes.balanceProcessing: _TerminalOperation.balance,
+    AppRoutes.balanceStatus: _TerminalOperation.balance,
+    AppRoutes.voidCard: _TerminalOperation.voidSale,
+    AppRoutes.voidStatus: _TerminalOperation.voidSale,
+    AppRoutes.batchClose: _TerminalOperation.batchClose,
+  };
+
+  final TerminalStore _terminalStore;
+  _TerminalOperation? _operation;
+
+  @override
+  void didChangeTop(Route<dynamic> topRoute, Route<dynamic>? previousTopRoute) {
+    final name = topRoute.settings.name;
+    if (name == null) return; // Un diálogo conserva el estado de su pantalla.
+    final previous = _operation;
+    final operation = _operationRoutes[name];
+    _operation = operation;
+    if (operation != null && (previous == null || previous == operation)) {
+      _terminalStore.deferUpdates(true);
+      return;
+    }
+    // El cambio puede redirigir al login. Esperamos a que el Navigator termine.
+    scheduleMicrotask(() {
+      if (_operation != operation) return;
+      _terminalStore.deferUpdates(false);
+      if (operation != null) _terminalStore.deferUpdates(true);
+    });
+  }
+}
+
 class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+  MyApp({super.key, required TerminalStore terminalStore})
+    : _terminalUpdateObserver = _TerminalUpdateObserver(terminalStore);
+
+  final NavigatorObserver _terminalUpdateObserver;
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       navigatorKey: _navigatorKey,
+      navigatorObservers: [_terminalUpdateObserver],
       title: 'GAS Terminal',
       debugShowCheckedModeBanner: false,
       theme: appTheme,
       builder: (context, child) {
         return SessionExpiryRedirect(
           navigatorKey: _navigatorKey,
+          onTerminalChanged: () {
+            context.read<SalesCubit>().resetSale();
+            context.read<BalanceCubit>().reset();
+            context.read<BatchCloseCubit>().reset();
+          },
           child: child ?? const SizedBox.shrink(),
         );
       },

@@ -48,7 +48,7 @@ void main() {
     expect(text, contains(defaults.establishmentName));
     expect(text, contains(defaults.establishmentAddress));
     expect(text, contains(defaults.establishmentCuit));
-    expect(text, contains('Terminal: ${ReceiptFormatter.terminalId}'));
+    expect(text, contains('Terminal: ${defaults.terminalId}'));
     expect(text, contains('Comercio: ${defaults.establishmentCode}'));
     expect(text, contains('Lote: ${defaults.batchNumber}'));
     expect(text, contains('Tarjeta: 6063007*****7403'));
@@ -136,6 +136,7 @@ void main() {
 
 ReceiptDefaults _defaults() {
   return const ReceiptDefaults(
+    terminalId: '05000042',
     issuerName: 'Solidaridad',
     establishmentName: 'Distribuidora Ejemplo',
     establishmentAddress: 'Av. San Martín 1200, Río Grande',

@@ -67,6 +67,7 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
     final authState = context.read<AuthCubit>().state;
     if (authState is! AuthSuccess || authState.user == null) return;
     if (_loadingMore) return;
+    final token = authState.user!.token;
 
     setState(() {
       _loadingMore = true;
@@ -77,19 +78,19 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
       final items = await context
           .read<SalesCubit>()
           .salesRepository
-          .fetchHistory(
-            token: authState.user!.token,
-            limit: _limit,
-            offset: newOffset,
-          );
+          .fetchHistory(token: token, limit: _limit, offset: newOffset);
 
-      if (!mounted) return;
+      if (!mounted || context.read<AuthCubit>().state.user?.token != token) {
+        return;
+      }
       if (items.isNotEmpty) {
         setState(() => _offset = newOffset);
         context.read<SalesCubit>().appendHistory(items);
       }
     } on SessionExpiredException {
-      if (!mounted) return;
+      if (!mounted || context.read<AuthCubit>().state.user?.token != token) {
+        return;
+      }
       context.read<AuthCubit>().logout();
       Navigator.pushNamedAndRemoveUntil(
         context,

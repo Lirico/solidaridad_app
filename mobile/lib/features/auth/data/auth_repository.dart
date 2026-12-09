@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/foundation.dart' show kDebugMode, debugPrint;
 import 'package:http/http.dart' as http;
 import '../../../core/config/api_config.dart';
 import '../../../core/config/terminal_config.dart';
@@ -67,17 +68,26 @@ class AuthRepository {
           message: data['message'] ?? 'Credenciales inválidas',
         );
       }
-    } on TimeoutException {
+    } on TimeoutException catch (error) {
+      if (kDebugMode) {
+        debugPrint('Auth login timed out for ${url.host}: $error');
+      }
       return const AuthResponse(
         isSuccess: false,
         message: 'Tiempo de espera agotado. Verifique su conexión.',
       );
-    } on SocketException {
+    } on SocketException catch (error) {
+      if (kDebugMode) {
+        debugPrint('Auth login socket error for ${url.host}: $error');
+      }
       return const AuthResponse(
         isSuccess: false,
         message: 'No se pudo conectar con el servidor.',
       );
-    } catch (e) {
+    } catch (error) {
+      if (kDebugMode) {
+        debugPrint('Auth login unexpected error for ${url.host}: $error');
+      }
       return const AuthResponse(
         isSuccess: false,
         message: 'Ocurrió un error inesperado. Reintente.',

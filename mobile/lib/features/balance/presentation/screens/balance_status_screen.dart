@@ -182,11 +182,7 @@ class _BalanceStatusScreenState extends State<BalanceStatusScreen> {
             printMessage: _printMessage,
             onRetryPrint: approved ? _printTicket : null,
             onFinalize: () {
-              Navigator.pushNamedAndRemoveUntil(
-                context,
-                AppRoutes.saleForm,
-                (route) => false,
-              );
+              Navigator.pushNamed(context, AppRoutes.saleForm);
             },
           ),
         ),

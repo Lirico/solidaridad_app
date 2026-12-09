@@ -124,6 +124,10 @@ las pantallas interactivas incluyen:
   **Consultar saldo**, **Cerrar Lote** e **Historial de ventas** (el cierre de
   lote se describe más abajo). El
   cambio de contraseña es del menú del ícono de usuario.
+  El botón central VENTA queda inactivo durante la captura y el procesamiento
+  para no interrumpir la operación. En el resultado de venta permite iniciar
+  otra venta; la nueva pantalla conserva el resultado anterior para poder
+  volver.
 - el contenido de las pantallas operativas se apoya sobre un **panel blanco a
   sangre completa** (`AppSheetPanel` en `core/widgets`) que asoma debajo de la
   cabecera con **esquinas superiores redondeadas (24dp)** y deja ver el fondo
@@ -202,6 +206,9 @@ carrito/"VENTA" blancos, contenido dentro del menú de 64dp.
   Una anulación terminal, incluido `FAILED`, responde `200`; una venta terminal
   recién creada responde `201` y su replay idempotente `200`. `5xx` queda para
   errores inesperados de la API.
+- Captura de tarjeta al anular: el operador puede elegir ingreso manual o
+  lectura de banda, siguiendo los flujos existentes de venta. Ambos entregan
+  PAN y vencimiento al mismo endpoint de anulación.
 - Validación de datos mínimos: producto/especie, importe/cantidad, datos de
   tarjeta requeridos según modo de entrada, terminal origen.
 - Persistencia de la transacción, delegación al gateway, normalización de

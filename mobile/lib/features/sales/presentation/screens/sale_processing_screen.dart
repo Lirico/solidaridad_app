@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../core/constants/app_routes.dart';
+import '../../../../core/formatters/quantity_formatter.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/app_bottom_nav_bar.dart';
 import '../../../../core/widgets/app_header.dart';
 import '../../../../core/widgets/app_sheet_panel.dart';
 import '../../../auth/presentation/cubit/auth_cubit.dart';
+import '../../data/product_catalog_store.dart';
 import '../../domain/sale_model.dart';
 import '../cubit/sales_cubit.dart';
 import '../cubit/sales_state.dart';
@@ -26,8 +28,22 @@ class _SaleProcessingScreenState extends State<SaleProcessingScreen> {
     return '**** **** **** ${cardNumber.substring(cardNumber.length - 4)}';
   }
 
-  String _formatAmount(double amount) {
-    return '\$${amount.toStringAsFixed(2)}';
+  /// Cantidad vendida con su unidad en singular/plural (ej: `1 unidad`,
+  /// `5,5 m³`). Si el catálogo no está disponible, muestra solo la cantidad.
+  String _quantityLabel(SalesState state) {
+    ProductUnit? unit;
+    final products = context.read<ProductCatalogStore>().current;
+    if (products != null) {
+      for (final product in products) {
+        if (product.code == state.productCode) {
+          unit = product.unit;
+          break;
+        }
+      }
+    }
+    final String quantity = formatQuantityEsExact(state.amount);
+    if (unit == null) return quantity;
+    return '$quantity ${unit.labelFor(state.amount)}';
   }
 
   OperationModel _operationFromReview(SalesAwaitingAuthorization state) {
@@ -139,7 +155,6 @@ class _SaleProcessingScreenState extends State<SaleProcessingScreen> {
     }
 
     final String productLabel = salesState.productLabel;
-    final double amount = salesState.amount;
     final String cardNumber = salesState.cardNumber;
 
     return PopScope<void>(
@@ -171,9 +186,9 @@ class _SaleProcessingScreenState extends State<SaleProcessingScreen> {
                 ),
                 const SizedBox(height: 20),
 
-                // Monto grande y visible
+                // Cantidad grande y visible (ej: 1 unidad / 5,5 m³)
                 Text(
-                  _formatAmount(amount),
+                  _quantityLabel(salesState),
                   style: const TextStyle(
                     fontSize: 40,
                     fontWeight: FontWeight.bold,

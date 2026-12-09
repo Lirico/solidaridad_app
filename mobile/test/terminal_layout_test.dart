@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
 
 import 'package:solidaridad_app/core/theme/app_colors.dart';
 import 'package:solidaridad_app/core/widgets/app_bottom_nav_bar.dart';
@@ -11,6 +12,7 @@ import 'package:solidaridad_app/features/auth/presentation/cubit/auth_cubit.dart
 import 'package:solidaridad_app/features/auth/presentation/screens/change_password_screen.dart';
 import 'package:solidaridad_app/features/auth/presentation/screens/login_screen.dart';
 import 'package:solidaridad_app/features/history/presentation/widgets/sale_detail_ticket.dart';
+import 'package:solidaridad_app/features/sales/data/product_catalog_store.dart';
 import 'package:solidaridad_app/features/sales/data/sales_repository.dart';
 import 'package:solidaridad_app/features/sales/domain/receipt_defaults.dart';
 import 'package:solidaridad_app/features/sales/domain/sale_model.dart';
@@ -27,15 +29,37 @@ class _FixedSalesCubit extends SalesCubit {
   void force(SalesState state) => emit(state);
 }
 
+/// Catálogo de test con productos fijos, sin red ni timers.
+class _StubCatalogStore extends ProductCatalogStore {
+  _StubCatalogStore(this.products) : super(repository: SalesRepository());
+
+  final List<ProductInfo> products;
+
+  @override
+  List<ProductInfo>? get current => products;
+}
+
 /// Monta el template real de las pantallas interactivas (AppBar compacto +
 /// panel blanco a sangre completa + barra inferior) al tamaño del device usado
 /// en QA (720x1440 px a densidad 2 → 360x720 dp).
-Future<void> pumpAtTerminalSize(WidgetTester tester, Widget child) async {
+Future<void> pumpAtTerminalSize(
+  WidgetTester tester,
+  Widget child, {
+  ProductCatalogStore? catalogStore,
+}) async {
   tester.view.physicalSize = const Size(720, 1440);
   tester.view.devicePixelRatio = 2.0;
   addTearDown(tester.view.reset);
 
-  await tester.pumpWidget(MaterialApp(home: child));
+  await tester.pumpWidget(
+    MaterialApp(
+      home: ChangeNotifierProvider<ProductCatalogStore>.value(
+        value:
+            catalogStore ?? ProductCatalogStore(repository: SalesRepository()),
+        child: child,
+      ),
+    ),
+  );
   await tester.pump();
 }
 
@@ -115,6 +139,126 @@ void main() {
     );
     expect(popScope, findsOneWidget);
     expect(tester.widget<PopScope<void>>(popScope).canPop, isFalse);
+  });
+
+  testWidgets('Procesando Transacción muestra 1 unidad en singular', (
+    tester,
+  ) async {
+    final salesCubit = _FixedSalesCubit()
+      ..force(
+        const SalesProcessing(
+          productCode: 'GARRAFA_10',
+          productLabel: 'Garrafa 10 kg',
+          amount: 1.0,
+          cardNumber: '1234 5678 9012 3456',
+          cvv: '123',
+          expirationDate: '1229',
+          history: [],
+        ),
+      );
+
+    await pumpAtTerminalSize(
+      tester,
+      MultiBlocProvider(
+        providers: [
+          BlocProvider<SalesCubit>.value(value: salesCubit),
+          BlocProvider<AuthCubit>.value(
+            value: AuthCubit(authRepository: AuthRepository()),
+          ),
+        ],
+        child: const SaleProcessingScreen(),
+      ),
+      catalogStore: _StubCatalogStore([
+        const ProductInfo(
+          code: 'GARRAFA_10',
+          label: 'Garrafa 10 kg',
+          unit: ProductUnit(singular: 'unidad', plural: 'unidades'),
+        ),
+      ]),
+    );
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('1 unidad'), findsOneWidget);
+  });
+
+  testWidgets('Procesando Transacción muestra plural cuando es más de una unidad', (
+    tester,
+  ) async {
+    final salesCubit = _FixedSalesCubit()
+      ..force(
+        const SalesProcessing(
+          productCode: 'GARRAFA_10',
+          productLabel: 'Garrafa 10 kg',
+          amount: 2.0,
+          cardNumber: '1234 5678 9012 3456',
+          cvv: '123',
+          expirationDate: '1229',
+          history: [],
+        ),
+      );
+
+    await pumpAtTerminalSize(
+      tester,
+      MultiBlocProvider(
+        providers: [
+          BlocProvider<SalesCubit>.value(value: salesCubit),
+          BlocProvider<AuthCubit>.value(
+            value: AuthCubit(authRepository: AuthRepository()),
+          ),
+        ],
+        child: const SaleProcessingScreen(),
+      ),
+      catalogStore: _StubCatalogStore([
+        const ProductInfo(
+          code: 'GARRAFA_10',
+          label: 'Garrafa 10 kg',
+          unit: ProductUnit(singular: 'unidad', plural: 'unidades'),
+        ),
+      ]),
+    );
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('2 unidades'), findsOneWidget);
+  });
+
+  testWidgets('Procesando Transacción muestra la cantidad exacta del granel', (
+    tester,
+  ) async {
+    final salesCubit = _FixedSalesCubit()
+      ..force(
+        const SalesProcessing(
+          productCode: 'GRANEL',
+          productLabel: 'Gas natural por red',
+          amount: 1.5,
+          cardNumber: '1234 5678 9012 3456',
+          cvv: '123',
+          expirationDate: '1229',
+          history: [],
+        ),
+      );
+
+    await pumpAtTerminalSize(
+      tester,
+      MultiBlocProvider(
+        providers: [
+          BlocProvider<SalesCubit>.value(value: salesCubit),
+          BlocProvider<AuthCubit>.value(
+            value: AuthCubit(authRepository: AuthRepository()),
+          ),
+        ],
+        child: const SaleProcessingScreen(),
+      ),
+      catalogStore: _StubCatalogStore([
+        const ProductInfo(
+          code: 'GRANEL',
+          label: 'Gas natural por red',
+          unit: ProductUnit(singular: 'm³', plural: 'm³'),
+        ),
+      ]),
+    );
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('1,5 m³'), findsOneWidget);
   });
 
   testWidgets('el mensaje pendiente entra e indica consultar el historial', (

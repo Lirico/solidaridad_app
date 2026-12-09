@@ -124,6 +124,10 @@ las pantallas interactivas incluyen:
   **Consultar saldo**, **Cerrar Lote** e **Historial de ventas** (el cierre de
   lote se describe más abajo). El
   cambio de contraseña es del menú del ícono de usuario.
+  El botón central VENTA queda inactivo durante la captura y el procesamiento
+  para no interrumpir la operación. En el resultado de venta permite iniciar
+  otra venta; la nueva pantalla conserva el resultado anterior para poder
+  volver.
 - el contenido de las pantallas operativas se apoya sobre un **panel blanco a
   sangre completa** (`AppSheetPanel` en `core/widgets`) que asoma debajo de la
   cabecera con **esquinas superiores redondeadas (24dp)** y deja ver el fondo

@@ -155,7 +155,7 @@ class _SaleFormScreenState extends State<SaleFormScreen> {
         title: 'Nueva Operación',
         actions: [UserMenuButton(), SizedBox(width: 8)],
       ),
-      bottomNavigationBar: const AppBottomNavBar(),
+      bottomNavigationBar: const AppBottomNavBar(hideBackWhenCannotPop: true),
       body: AppSheetPanel(
         child: Form(
           key: _formKey,

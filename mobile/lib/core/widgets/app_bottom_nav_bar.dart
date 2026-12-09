@@ -9,16 +9,28 @@ import 'header_menu_button.dart';
 /// Layout fijo (tal como el mockup "Screen 1"):
 /// ← atrás (izquierda) | botón VENTA (centro) | ⋯ más (derecha).
 ///
-/// El botón central **VENTA** navega a la pantalla de selección de producto y
-/// cantidad ([AppRoutes.saleForm]) y resetea la pila para empezar una venta
-/// limpia desde cualquier punto.
+/// El botón central **VENTA** abre una venta nueva fuera del flujo de venta.
+/// Durante captura y procesamiento queda inactivo; desde el resultado inicia
+/// otra venta sin descartar esa pantalla.
 class AppBottomNavBar extends StatelessWidget {
+  static const _saleFlowRoutes = <String>{
+    AppRoutes.saleForm,
+    AppRoutes.saleSelectNewOperation,
+    AppRoutes.saleManualCard,
+    AppRoutes.saleWaitingForCard,
+    AppRoutes.saleProcessing,
+  };
+
   /// Callback custom para la flecha "atrás". Por defecto hace `maybePop`.
   final VoidCallback? onBack;
 
   /// Oculta la flecha "atrás" en pantallas finales/transitorias donde no
   /// corresponde volver al paso anterior (procesando, resultado, etc.).
   final bool hideBack;
+
+  /// En esta pantalla, además oculta la flecha si Navigator no tiene una ruta
+  /// previa. El resto de la barra conserva el comportamiento habitual.
+  final bool hideBackWhenCannotPop;
 
   /// Deshabilita VENTA y ⋯ en pantallas sin sesión iniciada (Login/Registro).
   final bool enabled;
@@ -27,20 +39,27 @@ class AppBottomNavBar extends StatelessWidget {
     super.key,
     this.onBack,
     this.hideBack = false,
+    this.hideBackWhenCannotPop = false,
     this.enabled = true,
   });
 
   void _openSale(BuildContext context) {
-    Navigator.pushNamedAndRemoveUntil(
-      context,
-      AppRoutes.saleForm,
-      (route) => false,
-    );
+    final currentRoute = ModalRoute.of(context)?.settings.name;
+    if (_saleFlowRoutes.contains(currentRoute)) return;
+    Navigator.pushNamed(context, AppRoutes.saleForm);
   }
 
   @override
   Widget build(BuildContext context) {
     final Color disabledColor = AppColors.inputPlaceholder;
+    final currentRoute = ModalRoute.of(context)?.settings.name;
+    final saleButtonEnabled =
+        enabled && !_saleFlowRoutes.contains(currentRoute);
+    final canGoBack =
+        !hideBackWhenCannotPop ||
+        onBack != null ||
+        Navigator.of(context).canPop();
+    final showBack = !hideBack && canGoBack;
 
     return Container(
       decoration: BoxDecoration(
@@ -65,7 +84,7 @@ class AppBottomNavBar extends StatelessWidget {
               // ← Volver
               SizedBox(
                 width: 72,
-                child: hideBack
+                child: !showBack
                     ? null
                     : Center(
                         child: IconButton(
@@ -88,7 +107,7 @@ class AppBottomNavBar extends StatelessWidget {
               Expanded(
                 child: Center(
                   child: _VentaButton(
-                    enabled: enabled,
+                    enabled: saleButtonEnabled,
                     onTap: () => _openSale(context),
                   ),
                 ),

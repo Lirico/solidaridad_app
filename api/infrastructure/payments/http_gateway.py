@@ -23,10 +23,16 @@ class HttpPaymentGateway:
         *,
         base_url: str,
         timeout_seconds: float,
+        integration_key: str | None = None,
         client: httpx.Client | None = None,
     ) -> None:
         self._base_url = base_url.rstrip("/")
         self._owns_client = client is None
+        self._headers = (
+            {"X-Solidaridad-Integration-Key": integration_key}
+            if integration_key
+            else None
+        )
         self._client = client or httpx.Client(
             base_url=self._base_url,
             timeout=timeout_seconds,
@@ -94,7 +100,9 @@ class HttpPaymentGateway:
             "reversal_stan": request.reversal_stan,
         }
         try:
-            response = self._client.post("/v1/reverse", json=payload)
+            response = self._client.post(
+                "/v1/reverse", json=payload, headers=self._headers
+            )
         except httpx.ConnectError:
             return ReverseResult(outcome=ReversalOutcome.NOT_SENT)
         except (httpx.TimeoutException, httpx.HTTPError):
@@ -135,7 +143,7 @@ class HttpPaymentGateway:
             response = self._client.post(
                 path,
                 json=payload,
-                headers={"Idempotency-Key": idempotency_key},
+                headers={**(self._headers or {}), "Idempotency-Key": idempotency_key},
             )
         except httpx.ConnectError:
             return AuthorizeResult(outcome=AuthorizationGatewayOutcome.NOT_SENT)
@@ -191,7 +199,7 @@ class HttpPaymentGateway:
         payload: dict[str, object],
     ) -> VoidResult:
         try:
-            response = self._client.post(path, json=payload)
+            response = self._client.post(path, json=payload, headers=self._headers)
         except httpx.ConnectError:
             return VoidResult(outcome=GatewayOutcome.FAILED)
         except (httpx.TimeoutException, httpx.HTTPError):
@@ -240,7 +248,7 @@ class HttpPaymentGateway:
         payload: dict[str, object],
     ) -> BalanceResult:
         try:
-            response = self._client.post(path, json=payload)
+            response = self._client.post(path, json=payload, headers=self._headers)
         except httpx.ConnectError:
             return BalanceResult(outcome=GatewayOutcome.FAILED)
         except httpx.TimeoutException:

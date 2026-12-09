@@ -28,10 +28,19 @@ def _request() -> AuthorizeRequest:
     )
 
 
-def _gateway(handler: object) -> HttpPaymentGateway:
+def _gateway(
+    handler: object,
+    *,
+    integration_key: str | None = None,
+) -> HttpPaymentGateway:
     transport = httpx.MockTransport(handler)  # type: ignore[arg-type]
     client = httpx.Client(transport=transport, base_url="http://gw")
-    return HttpPaymentGateway(base_url="http://gw", timeout_seconds=5, client=client)
+    return HttpPaymentGateway(
+        base_url="http://gw",
+        timeout_seconds=5,
+        integration_key=integration_key,
+        client=client,
+    )
 
 
 def test_authorize_approved() -> None:
@@ -51,6 +60,19 @@ def test_authorize_approved() -> None:
     result = _gateway(handler).authorize(_request())
     assert result.outcome == AuthorizationGatewayOutcome.APPROVED
     assert result.response_code == "00"
+
+
+def test_authorize_sends_the_integration_key() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.headers["X-Solidaridad-Integration-Key"] == "test-key"
+        return httpx.Response(
+            200, json={"status": "DECLINED", "response_code": "51", "user_message": "x"}
+        )
+
+    assert (
+        _gateway(handler, integration_key="test-key").authorize(_request()).outcome
+        == AuthorizationGatewayOutcome.DECLINED
+    )
 
 
 def test_authorize_declined() -> None:
@@ -216,6 +238,7 @@ def _reverse_request() -> ReverseRequest:
 def test_reverse_posts_exact_payload_and_maps_confirmed() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.url.path == "/v1/reverse"
+        assert request.headers["X-Solidaridad-Integration-Key"] == "test-key"
         assert json.loads(request.content) == {
             "product_code": "993",
             "amount_minor": 150,
@@ -236,7 +259,7 @@ def test_reverse_posts_exact_payload_and_maps_confirmed() -> None:
             },
         )
 
-    result = _gateway(handler).reverse(_reverse_request())
+    result = _gateway(handler, integration_key="test-key").reverse(_reverse_request())
 
     assert result.outcome == ReversalOutcome.REVERSED_CONFIRMED
     assert result.response_code == "00"
@@ -361,6 +384,7 @@ def test_void_approved() -> None:
 
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.url.path == "/v1/void"
+        assert request.headers["X-Solidaridad-Integration-Key"] == "test-key"
         return httpx.Response(
             200,
             json={
@@ -372,7 +396,7 @@ def test_void_approved() -> None:
             },
         )
 
-    result = _gateway(handler).void(
+    result = _gateway(handler, integration_key="test-key").void(
         VoidRequest(
             product_code="993",
             amount_minor=150,

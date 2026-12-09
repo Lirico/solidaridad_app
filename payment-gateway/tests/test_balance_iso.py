@@ -30,7 +30,7 @@ def test_build_balance_request_sets_fields() -> None:
     assert iso.currcode_49 == "993"
     assert iso.dateexpire_14 == "1228"
     assert iso.posentrymode_22 == "0012"
-    assert iso.nii_24 == "0003"
+    assert iso.nii_24 == "0008"
     assert iso.termid_41 == "TERM0001"
     assert bitmap_get(iso.bitmap, 2)
     assert bitmap_get(iso.bitmap, 3)

@@ -38,6 +38,7 @@ def create_embedded_recovery_iteration(
     resolved_gateway_factory = gateway_factory or (lambda: HttpPaymentGateway(
         base_url=settings.payment_gateway_url,
         timeout_seconds=settings.payment_gateway_timeout_seconds,
+        integration_key=settings.payment_gateway_integration_key,
     ))
 
     def run_iteration(should_stop: Callable[[], bool]) -> float:

@@ -125,3 +125,30 @@ def test_iteration_closes_resources_when_recovery_fails(
 def test_poll_interval_must_be_positive(value: Decimal) -> None:
     with pytest.raises(ValueError, match="poll interval"):
         embedded_recovery_iteration._positive_seconds(value)
+
+
+def test_default_gateway_receives_integration_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session = MagicMock()
+    gateway_factory = MagicMock()
+    monkeypatch.setattr(
+        embedded_recovery_iteration, "HttpPaymentGateway", gateway_factory
+    )
+    monkeypatch.setattr(
+        embedded_recovery_iteration,
+        "PaymentProcessingConfigRepository",
+        _ConfigRepository,
+    )
+    settings = Settings(payment_gateway_integration_key="test-key")
+    iteration = embedded_recovery_iteration.create_embedded_recovery_iteration(
+        settings=settings, session_factory=lambda: session
+    )
+
+    iteration(lambda: True)
+
+    gateway_factory.assert_called_once_with(
+        base_url=settings.payment_gateway_url,
+        timeout_seconds=settings.payment_gateway_timeout_seconds,
+        integration_key="test-key",
+    )

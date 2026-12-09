@@ -14,7 +14,10 @@ if config.config_file_name is not None:
 target_metadata = Base.metadata
 
 settings = get_settings()
-config.set_main_option("sqlalchemy.url", settings.database_url)
+# Alembic stores this in ConfigParser, where '%' starts an interpolation. RDS
+# credentials are URL-escaped and can legitimately contain '%', so double it
+# before setting the INI value; ConfigParser restores it on retrieval.
+config.set_main_option("sqlalchemy.url", settings.database_connection_url.replace("%", "%%"))
 
 
 def run_migrations_offline() -> None:

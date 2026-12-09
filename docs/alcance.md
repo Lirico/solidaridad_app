@@ -222,6 +222,11 @@ carrito/"VENTA" blancos, contenido dentro del menú de 64dp.
   autorizador y `mock` se reserva al desarrollo local (`APP_ENV=local`). Una
   configuración ausente, vacía o desconocida impide que el gateway arranque;
   nunca selecciona el mock como fallback.
+- El ambiente ISO se configura por instancia con `ISO_ENVIRONMENT`: `dev`,
+  `qa` (homologación) o `prod`. El gateway deriva de esa selección tanto el
+  TPDU como DE24 y no acepta una selección de ambiente por operación. Los
+  valores de desarrollo y homologación requieren confirmación del procesador
+  y validación integral antes de operar.
 - DE12/DE13 se generan en la zona horaria operativa argentina, configurable por
   ambiente, y deben permanecer alineados con el autorizador y su cierre forzado.
 - Construcción y envío del mensaje ISO de anulación (`0200` / `020000`).
@@ -285,10 +290,24 @@ App Flutter (Verifone)
 - Debug y profile conservan HTTP únicamente para laboratorio. El manifest de
   release prohíbe cleartext mediante Android Network Security Configuration;
   los manifests de debug/profile lo habilitan de forma explícita.
+- El gateway se conecta por TCP sin TLS a `10.64.16.197:4452`, un ruteador
+  privado indicado por el procesador. El acceso queda restringido entre los
+  security groups y el NII del TPDU selecciona el ambiente; el cifrado y la
+  autenticación TLS no se aplican a ese tramo. Pendiente desplegar y validar
+  el recorrido ISO de extremo a extremo.
+- En esta etapa, API, gateway y RDS comparten la VPC `10.64.16.0/20` en
+  `us-east-2`, con tres AZ, una instancia fck-nat `t4g.nano` y Elastic IP fija
+  de salida. Separar una VPC central de conectores es una evolución futura.
+- La API es una tarea ECS privada con RDS PostgreSQL privado y se expone a las
+  terminales únicamente por ALB HTTPS. El gateway es privado y se resuelve como
+  `payment-gateway.integrations.internal`; solo acepta tráfico de la API. Los
+  health checks verifican `/ping` del proceso HTTP y no dependen de PostgreSQL
+  ni del procesador. Los secretos viven en Secrets Manager y los PEM no se
+  versionan. Para no abrir salida general, las tareas usan endpoints privados
+  para ECR, S3, CloudWatch Logs y Secrets Manager.
 - La tarjeta simulada de banda está disponible en debug y profile mediante
   `USE_MSR_MOCK`. El APK de release excluye la tarjeta y la lectura devuelve
   un error si se activa ese flag.
-- Conectividad segura cloud → on-prem (p. ej. salida con IP fija autorizada).
 
 ---
 

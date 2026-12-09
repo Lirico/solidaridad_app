@@ -213,3 +213,33 @@ def test_unparseable_database_url_refuses_startup(
 
     with pytest.raises(LabSecretsError, match="no se puede interpretar"):
         get_settings()
+
+
+def test_production_accepts_database_components_instead_of_default_url() -> None:
+    settings = Settings(
+        _env_file=None,
+        app_env="production",
+        jwt_secret=_REAL_JWT,
+        database_host="db.internal",
+        database_name="solidaridad",
+        database_user="app",
+        database_password="real-secret",
+    )
+
+    assert ensure_explicit_lab_secrets(settings) is settings
+
+
+def test_production_rejects_lab_credentials_in_database_components() -> None:
+    settings = Settings(
+        _env_file=None,
+        app_env="production",
+        jwt_secret=_REAL_JWT,
+        database_url=_REAL_DATABASE_URL,
+        database_host="db.internal",
+        database_name="solidaridad",
+        database_user="solidaridad",
+        database_password="solidaridad",
+    )
+
+    with pytest.raises(LabSecretsError, match="clave de base"):
+        ensure_explicit_lab_secrets(settings)

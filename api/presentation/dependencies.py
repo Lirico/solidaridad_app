@@ -83,6 +83,7 @@ def get_payment_gateway(
     return HttpPaymentGateway(
         base_url=settings.payment_gateway_url,
         timeout_seconds=settings.payment_gateway_timeout_seconds,
+        integration_key=settings.payment_gateway_integration_key,
     )
 
 

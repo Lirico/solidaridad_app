@@ -84,8 +84,9 @@ ambiente `local`; los demás ambientes deben usar `tcp`.
 `presentation` → `application` (`AuthorizePayment` / `VoidPayment` + `IsoProcessor`) → `domain` ← `infrastructure/iso`
 
 Los mensajes incluyen **DE41** (terminal) y **DE42** (comercio, ASCII de 15
-caracteres con espacios a la derecha). La API proporciona el comercio; para
-Verifone, el procesador valida la relación entre terminal y comercio.
+caracteres con espacios a la derecha). La API proporciona el comercio. El
+procesador local de este repositorio valida DE42 para VeriFone; el repositorio
+AWS resuelve el comercio desde la terminal. Falta verificar el procesador real.
 
 ## Fuera de alcance (por ahora)
 

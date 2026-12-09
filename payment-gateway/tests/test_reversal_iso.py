@@ -61,6 +61,9 @@ def test_build_reversal_matches_ra00_binary_vector() -> None:
     )
 
     assert message.merchid_42 == "012502".ljust(15)
+    # The historical capture used NII 0003 before environment routing was defined.
+    message.tpdu = "6000030000"
+    message.nii_24 = "0003"
     message.bitmap[5] &= ~0x40  # DE42; compare the remaining original wire vector.
     assert pack_iso(message).hex() == expected
 

@@ -5,8 +5,9 @@ from fastapi import APIRouter, FastAPI, HTTPException, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from config.settings import get_settings
+from config.settings import Settings, get_settings
 from presentation import create_router
+from presentation.m2m import accepts_integration_key
 
 
 def _validation_message(exc: RequestValidationError) -> str:
@@ -34,14 +35,32 @@ def _http_exception_message(exc: HTTPException) -> str:
     return str(detail)
 
 
-@asynccontextmanager
-async def _load_settings(_app: FastAPI) -> AsyncIterator[None]:
-    get_settings()
-    yield
+def create_app(router: APIRouter, *, settings: Settings | None = None) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        settings or get_settings()
+        yield
 
+    app = FastAPI(title="Solidaridad Payment Gateway", lifespan=lifespan)
+    @app.middleware("http")
+    async def require_integration_key(request: Request, call_next: object) -> object:
+        runtime_settings = settings or get_settings()
+        if (
+            request.url.path.startswith("/v1/")
+            and runtime_settings.gateway_m2m_integration_secret
+        ):
+            supplied_key = request.headers.get("X-Solidaridad-Integration-Key", "")
+            if not accepts_integration_key(
+                supplied_key,
+                current_key=runtime_settings.gateway_m2m_integration_secret,
+                previous_key=runtime_settings.gateway_m2m_previous_integration_secret,
+            ):
+                return JSONResponse(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    content={"message": "Integración no autorizada"},
+                )
+        return await call_next(request)  # type: ignore[misc,no-any-return]
 
-def create_app(router: APIRouter) -> FastAPI:
-    app = FastAPI(title="Solidaridad Payment Gateway", lifespan=_load_settings)
     app.include_router(router)
 
     @app.exception_handler(RequestValidationError)

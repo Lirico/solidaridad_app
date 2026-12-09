@@ -99,7 +99,7 @@ dev: setup
 	ensure_port_free "payment gateway" 127.0.0.1 8001; \
 	ensure_port_free "API" 127.0.0.1 8000; \
 	echo "Iniciando payment gateway..."; \
-	ISO_TRANSPORT=tcp $(MAKE) gateway-run HOST=0.0.0.0 & gateway_pid=$$!; \
+	ISO_ENVIRONMENT=dev ISO_TRANSPORT=tcp $(MAKE) gateway-run HOST=0.0.0.0 & gateway_pid=$$!; \
 	wait_for_port "payment gateway" 127.0.0.1 8001 "$$gateway_pid"; \
 	echo "Iniciando API..."; \
 	$(MAKE) api-run HOST=0.0.0.0 & api_pid=$$!; \
@@ -209,7 +209,7 @@ e2e-test: setup processor-integration-reset
 		ensure_port_free "payment gateway E2E" 127.0.0.1 8001; \
 		ensure_port_free "API E2E" 127.0.0.1 8000; \
 		echo "Iniciando payment gateway E2E contra el procesador local..."; \
-		ISO_TRANSPORT=tcp $(MAKE) -C payment-gateway run-once HOST=127.0.0.1 & gateway_pid="$$!"; \
+		ISO_ENVIRONMENT=dev ISO_TRANSPORT=tcp $(MAKE) -C payment-gateway run-once HOST=127.0.0.1 & gateway_pid="$$!"; \
 		wait_for_port "payment gateway E2E" 127.0.0.1 8001 "$$gateway_pid"; \
 		echo "Iniciando API E2E con PostgreSQL dedicado..."; \
 		APP_ENV="$(E2E_APP_ENV)" DATABASE_URL="$(E2E_DATABASE_URL)" PAYMENT_GATEWAY_URL=http://127.0.0.1:8001 $(MAKE) -C api run-once HOST=127.0.0.1 & api_pid="$$!"; \

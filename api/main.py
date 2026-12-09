@@ -58,6 +58,7 @@ def create_app(
     router: APIRouter,
     *,
     settings: Settings | None = None,
+    app_env: str | None = None,
     recovery_worker: ManagedRecoveryWorker | None = None,
 ) -> FastAPI:
     runtime_settings = settings or get_settings()
@@ -84,7 +85,11 @@ def create_app(
                 if not stopped:
                     logger.error("embedded_recovery_worker_did_not_stop")
 
-    publish_docs = docs_enabled(runtime_settings)
+    publish_docs = docs_enabled(
+        runtime_settings.model_copy(update={"app_env": app_env})
+        if app_env is not None
+        else runtime_settings
+    )
     app = FastAPI(
         title="Solidaridad API",
         lifespan=lifespan,

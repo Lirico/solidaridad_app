@@ -1,6 +1,7 @@
 """ISO8583 message pack/unpack for the KIG dialect (iso_common.c)."""
 
 from dataclasses import dataclass, field
+from typing import Literal
 
 from domain.exceptions import IsoPackError
 from infrastructure.iso.codec import (
@@ -178,7 +179,9 @@ def pack_iso(iso: IsoMessage) -> bytes:
     return int_to_longitude_hex(len(body)) + bytes(body)
 
 
-def unpack_iso(frame: bytes) -> IsoMessage:
+def unpack_iso(
+    frame: bytes, *, merchant_field_length: Literal[6, 15] = 15
+) -> IsoMessage:
     """Unpack wire frame (2-byte length + body)."""
     if len(frame) < 2:
         raise IsoPackError("Trama ISO demasiado corta")
@@ -254,8 +257,8 @@ def unpack_iso(frame: bytes) -> IsoMessage:
             iso.termid_41 = msg[j : j + 8].decode("ascii")
             j += 8
         if bitmap_get(iso.bitmap, 42):
-            iso.merchid_42 = msg[j : j + 15].decode("ascii")
-            j += 15
+            iso.merchid_42 = msg[j : j + merchant_field_length].decode("ascii")
+            j += merchant_field_length
         if bitmap_get(iso.bitmap, 45):
             length = longitude_to_int_bcd(0x00, msg[j])
             length = min(length, 76)

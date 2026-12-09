@@ -6,6 +6,7 @@ from config.settings import Settings
 from domain.authorization import AuthorizationStatus, AuthorizeCommand, VoidCommand
 from domain.balance import BalanceCommand
 from domain.exceptions import ProcessorUnavailable, ProcessorUnreachable
+from domain.reversal import ReversalStatus, ReverseCommand
 from infrastructure.iso.packer import IsoMessage, pack_iso, set_present
 from infrastructure.iso.tcp_processor import TcpIsoProcessor
 
@@ -32,6 +33,20 @@ def _void_cmd() -> VoidCommand:
         stan="000002",
         original_ticket="00000001",
         void_ticket="000002",
+    )
+
+
+def _reverse_cmd() -> ReverseCommand:
+    return ReverseCommand(
+        product_code="993",
+        amount_minor=100,
+        card_number="4111111111111111",
+        expiration_date="1228",
+        terminal_id="TERM0001",
+        merchant_code="012502",
+        original_stan="000001",
+        original_ticket="00000001",
+        reversal_stan="000009",
     )
 
 
@@ -171,6 +186,163 @@ def _balance_response_frame() -> bytes:
     )
     set_present(iso, 4, 11, 39)
     return pack_iso(iso)
+
+
+def _short_merchant_balance_response(merchant: str = "012502") -> bytes:
+    iso = IsoMessage(
+        tpdu="6000040000",
+        mtype="0110",
+        procode_3="310000",
+        amount_4="000000010000",
+        systracenum_11="000003",
+        timetrx_12="123456",
+        datetrx_13="1204",
+        nii_24="0004",
+        retrefnum_37="123456789012",
+        authid_38="123456",
+        respcode_39="00",
+        termid_41="TERM0001",
+        merchid_42=merchant.ljust(15),
+        currcode_49="993",
+        field_59="041226123456",
+    )
+    set_present(iso, 3, 4, 11, 12, 13, 24, 37, 38, 39, 41, 42, 49, 59)
+    frame = pack_iso(iso)
+    offset = frame.index(merchant.encode() + b" " * 9) + 6
+    shortened = frame[:offset] + frame[offset + 9 :]
+    return (len(shortened) - 2).to_bytes(2, "big") + shortened[2:]
+
+
+def _short_merchant_financial_response(
+    *,
+    mtype: str = "0210",
+    merchant: str = "012502",
+    stan: str = "000001",
+    terminal: str = "TERM0001",
+    procode: str = "000000",
+    response_code: str = "00",
+) -> bytes:
+    iso = IsoMessage(
+        tpdu="6000040000",
+        mtype=mtype,
+        procode_3=procode,
+        systracenum_11=stan,
+        timetrx_12="123456",
+        datetrx_13="1208",
+        nii_24="0004",
+        retrefnum_37="123456789012",
+        authid_38="123456",
+        respcode_39=response_code,
+        termid_41=terminal,
+        merchid_42=merchant.ljust(15),
+        field_59="081226123456",
+    )
+    set_present(iso, 3, 11, 12, 13, 24, 37, 38, 39, 41, 42, 59)
+    frame = pack_iso(iso)
+    offset = frame.index(merchant.encode() + b" " * 9) + 6
+    shortened = frame[:offset] + frame[offset + 9 :]
+    return (len(shortened) - 2).to_bytes(2, "big") + shortened[2:]
+
+
+@pytest.mark.parametrize(
+    ("response_code", "expected"),
+    [("00", AuthorizationStatus.APPROVED), ("05", AuthorizationStatus.DECLINED)],
+)
+def test_sale_short_merchant_preserves_processor_result(
+    response_code: str, expected: AuthorizationStatus
+) -> None:
+    processor = TcpIsoProcessor(Settings(iso_transport="tcp"))
+    frame = _short_merchant_financial_response(response_code=response_code)
+    with patch.object(processor, "_exchange", return_value=frame):
+        result = processor.authorize(_cmd())
+    assert result.status == expected
+    assert result.response_code == response_code
+
+
+def test_void_short_merchant_maps_response() -> None:
+    processor = TcpIsoProcessor(Settings(iso_transport="tcp"))
+    frame = _short_merchant_financial_response(procode="020000", stan="000002")
+    with patch.object(processor, "_exchange", return_value=frame):
+        result = processor.void(_void_cmd())
+    assert result.status == AuthorizationStatus.APPROVED
+
+
+@pytest.mark.parametrize(
+    ("response_code", "expected"),
+    [
+        ("00", ReversalStatus.REVERSED_CONFIRMED),
+        ("05", ReversalStatus.PROCESSOR_DECLINED),
+    ],
+)
+def test_reversal_short_merchant_preserves_processor_result(
+    response_code: str, expected: ReversalStatus
+) -> None:
+    processor = TcpIsoProcessor(Settings(iso_transport="tcp"))
+    frame = _short_merchant_financial_response(
+        mtype="0410", response_code=response_code
+    )
+    with patch.object(processor, "_exchange", return_value=frame):
+        result = processor.reverse(_reverse_cmd())
+    assert result.status == expected
+    assert result.response_code == response_code
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"merchant": "999999"},
+        {"mtype": "0410"},
+        {"stan": "000099"},
+        {"terminal": "TERM0002"},
+        {"procode": "020000"},
+    ],
+)
+def test_sale_rejects_short_response_that_does_not_match_request(
+    overrides: dict[str, str],
+) -> None:
+    processor = TcpIsoProcessor(Settings(iso_transport="tcp"))
+    frame = _short_merchant_financial_response(**overrides)
+    with patch.object(processor, "_exchange", return_value=frame):
+        result = processor.authorize(_cmd())
+    assert result.status == AuthorizationStatus.FAILED
+    assert result.response_code == "96"
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"merchant": "999999"},
+        {"mtype": "0210"},
+        {"stan": "000009"},
+        {"terminal": "TERM0002"},
+        {"procode": "020000"},
+    ],
+)
+def test_reversal_rejects_short_response_that_does_not_match_original(
+    overrides: dict[str, str],
+) -> None:
+    processor = TcpIsoProcessor(Settings(iso_transport="tcp"))
+    frame = _short_merchant_financial_response(**({"mtype": "0410"} | overrides))
+    with patch.object(processor, "_exchange", return_value=frame):
+        result = processor.reverse(_reverse_cmd())
+    assert result.status == ReversalStatus.INDETERMINATE
+    assert result.response_code == "96"
+
+
+@pytest.mark.parametrize(
+    ("merchant", "expected"),
+    [("012502", AuthorizationStatus.APPROVED), ("999999", AuthorizationStatus.FAILED)],
+)
+def test_balance_response_with_short_merchant_requires_matching_request(
+    merchant: str, expected: AuthorizationStatus
+) -> None:
+    processor = TcpIsoProcessor(Settings(iso_transport="tcp"))
+    frame = _short_merchant_balance_response(merchant)
+    with patch.object(processor, "_exchange", return_value=frame):
+        result = processor.balance(_balance_cmd())
+    assert result.status == expected
+    if expected == AuthorizationStatus.APPROVED:
+        assert result.available_balance_minor == 10000
 
 
 def test_tcp_processor_balance_maps_approved_response() -> None:

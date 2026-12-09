@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+from sqlalchemy import URL
 from sqlalchemy.engine.url import make_url
 from sqlalchemy.exc import ArgumentError
 
@@ -33,6 +34,11 @@ class Settings(BaseSettings):
     database_url: str = (
         f"postgresql+psycopg://{LAB_DATABASE_CREDENTIALS}@localhost:5434/solidaridad"
     )
+    database_host: str | None = None
+    database_port: int = 5432
+    database_name: str | None = None
+    database_user: str | None = None
+    database_password: str | None = None
     jwt_secret: str = LAB_JWT_SECRET
     jwt_algorithm: str = "HS256"
     jwt_expire_days: int = 90
@@ -44,6 +50,8 @@ class Settings(BaseSettings):
     postgres_port: int = 5434
     payment_gateway_url: str = "http://127.0.0.1:8001"
     payment_gateway_timeout_seconds: float = 35.0
+    payment_gateway_integration_key: str | None = None
+
     embedded_recovery_worker_enabled: bool = True
     embedded_recovery_worker_shutdown_grace_seconds: float = 40.0
     recovery_worker_max_iteration_age_seconds: float = Field(default=30.0, gt=0)
@@ -72,6 +80,27 @@ class Settings(BaseSettings):
             _reject_invalid_origin(origin)
             origins.append(origin)
         return tuple(origins)
+
+    @property
+    def database_connection_url(self) -> str:
+        """Build the production URL without exposing a password in configuration."""
+        if all(
+            (
+                self.database_host,
+                self.database_name,
+                self.database_user,
+                self.database_password,
+            )
+        ):
+            return URL.create(
+                "postgresql+psycopg",
+                username=self.database_user,
+                password=self.database_password,
+                host=self.database_host,
+                port=self.database_port,
+                database=self.database_name,
+            ).render_as_string(hide_password=False)
+        return self.database_url
 
     @field_validator("business_timezone")
     @classmethod
@@ -133,7 +162,7 @@ def _reject_non_local_lab_secrets(settings: Settings) -> None:
             "JWT_SECRET de laboratorio o demasiado corto "
             "no vale fuera de APP_ENV=local."
         )
-    username, password = database_credentials(settings.database_url)
+    username, password = database_credentials(settings.database_connection_url)
     if (username, password) == (LAB_DATABASE_USER, LAB_DATABASE_PASSWORD):
         raise LabSecretsError(
             "La clave de base de laboratorio no vale fuera de APP_ENV=local."

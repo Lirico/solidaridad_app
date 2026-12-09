@@ -39,6 +39,8 @@ import 'features/batch_close/presentation/screens/batch_close_screen.dart';
 import 'features/history/presentation/screens/sales_history_screen.dart';
 import 'features/history/presentation/screens/sale_detail_screen.dart';
 import 'features/history/presentation/screens/void_card_screen.dart';
+import 'features/history/presentation/screens/void_capture_mode_screen.dart';
+import 'features/history/presentation/screens/void_waiting_for_card_screen.dart';
 import 'features/history/presentation/screens/void_result_screen.dart';
 import 'core/widgets/loading_screen.dart';
 import 'core/widgets/splash_screen.dart';
@@ -237,6 +239,9 @@ class MyApp extends StatelessWidget {
         AppRoutes.salesHistory: (context) => const SalesHistoryScreen(),
         AppRoutes.saleDetail: (context) => const SaleDetailScreen(),
         AppRoutes.voidCard: (context) => const VoidCardScreen(),
+        AppRoutes.voidCaptureMode: (context) => const VoidCaptureModeScreen(),
+        AppRoutes.voidWaitingForCard: (context) =>
+            const VoidWaitingForCardScreen(),
         AppRoutes.voidStatus: (context) => const VoidResultScreen(),
         AppRoutes.splash: (context) => const SplashScreen(),
         AppRoutes.loading: (context) => const LoadingScreen(),

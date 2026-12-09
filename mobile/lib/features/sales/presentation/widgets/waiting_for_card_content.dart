@@ -7,6 +7,8 @@ class WaitingForCardContent extends StatelessWidget {
   final VoidCallback? onChangePaymentMode;
   final String? errorMessage;
   final VoidCallback? onRetry;
+  final String captureInstruction;
+  final String infoMessage;
 
   const WaitingForCardContent({
     super.key,
@@ -14,6 +16,10 @@ class WaitingForCardContent extends StatelessWidget {
     this.onChangePaymentMode,
     this.errorMessage,
     this.onRetry,
+    this.captureInstruction =
+        'Acercá, insertá o deslizá la tarjeta\nen el dispositivo',
+    this.infoMessage =
+        'Podés usar tarjeta con chip, banda magnética o sin contacto (NFC).',
   });
 
   @override
@@ -153,10 +159,10 @@ class WaitingForCardContent extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 16),
-          const Padding(
-            padding: EdgeInsets.only(left: 40.0),
+          Padding(
+            padding: const EdgeInsets.only(left: 40.0),
             child: Text(
-              'Acercá, insertá o deslizá la tarjeta\nen el dispositivo',
+              captureInstruction,
               style: TextStyle(fontSize: 14, color: AppColors.textPrimary),
             ),
           ),
@@ -234,20 +240,20 @@ class WaitingForCardContent extends StatelessWidget {
             ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
-              children: const [
+              children: [
                 Padding(
-                  padding: EdgeInsets.only(top: 2.0),
-                  child: Icon(
+                  padding: const EdgeInsets.only(top: 2.0),
+                  child: const Icon(
                     Icons.info_outline,
                     color: AppColors.primaryOrange,
                     size: 20,
                   ),
                 ),
-                SizedBox(width: 12),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Text(
-                    'Podés usar tarjeta con chip, banda magnética o sin contacto (NFC).',
-                    style: TextStyle(
+                    infoMessage,
+                    style: const TextStyle(
                       fontSize: 13,
                       color: AppColors.textPrimary,
                     ),

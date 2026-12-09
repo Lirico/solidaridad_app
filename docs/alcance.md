@@ -206,6 +206,9 @@ carrito/"VENTA" blancos, contenido dentro del menú de 64dp.
   Una anulación terminal, incluido `FAILED`, responde `200`; una venta terminal
   recién creada responde `201` y su replay idempotente `200`. `5xx` queda para
   errores inesperados de la API.
+- Captura de tarjeta al anular: el operador puede elegir ingreso manual o
+  lectura de banda, siguiendo los flujos existentes de venta. Ambos entregan
+  PAN y vencimiento al mismo endpoint de anulación.
 - Validación de datos mínimos: producto/especie, importe/cantidad, datos de
   tarjeta requeridos según modo de entrada, terminal origen.
 - Persistencia de la transacción, delegación al gateway, normalización de

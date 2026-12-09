@@ -6,6 +6,15 @@ repositorio. **Actualizar este documento en cada cambio implementado** (ver
 
 Última revisión: 2026-12-09
 
+> ✅ **2026-12-09 — modos de captura al anular:** el detalle de una venta
+> aprobada abre un selector de ingreso manual o lectura de banda. La banda usa
+> el `PsdkCardReader` compartido, toma PAN y vencimiento YYMM y los envía al
+> endpoint de anulación de la operación seleccionada; fallos de lectura
+> permiten reintentar o cancelar. El flujo manual existente sigue disponible.
+> Evidencia: `mobile/lib/features/history/presentation/screens/void_capture_mode_screen.dart`,
+> `void_waiting_for_card_screen.dart` y `void_card_screen.dart`. Validado
+> manualmente por el usuario en terminal el 2026-12-09.
+
 > ✅ **2026-12-05 — datos de laboratorio y etiquetas de producto (H6, H7, H9):**
 > El mock de banda requiere `USE_MSR_MOCK` y un build de debug o profile. El
 > release excluye el fixture y rechaza una lectura con el flag activo

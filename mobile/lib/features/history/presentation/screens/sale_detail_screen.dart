@@ -250,6 +250,6 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> {
     if (confirmed != true) return;
     if (!context.mounted) return;
 
-    Navigator.pushNamed(context, AppRoutes.voidCard, arguments: operation);
+    Navigator.pushNamed(context, AppRoutes.voidCaptureMode, arguments: operation);
   }
 }
